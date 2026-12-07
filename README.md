@@ -4,10 +4,11 @@ The single sign-on (SSO) server for Bulacan State University apps, written in La
 here; every BulSU app sends them here to sign in and gets them back already signed in. The server also decides
 who may use which app.
 
-It is the Laravel version of the Spring Boot server in the `Single-Sign-On-1` repository. Both use the same
-addresses, claims and token lifetimes, so an app moves from one to the other by changing only `SSO_ISSUER`. The two servers do not share a database. This one differs in how accounts and access
-work: accounts hold identity only, there are four standard roles, and each app can be limited to certain roles
-(a "who can sign in" rule per app).
+It replaces the earlier Spring Boot server and stands alone. It keeps that server's addresses, claims and token
+lifetimes, but it does not share its database, and apps must be registered again here (see
+[Differences from the earlier Spring Boot server](#differences-from-the-earlier-spring-boot-server)). It differs
+in how accounts and access work: accounts hold identity only, there are four standard roles, and each app can
+be limited to certain roles (a "who can sign in" rule per app).
 
 It is an OpenID Connect provider built on Laravel Passport 13. Pages are plain Blade with inline CSS; there is
 no JavaScript build.
@@ -127,9 +128,9 @@ must always remain.
 
    The console then shows the client id and the client secret; the secret is shown only this once. It belongs
    in the app's environment, never in git.
-2. The app uses a starter kit. The kits in the Spring Boot repository (`Single-Sign-On-1/starter-kits`: Laravel,
-   Express, and a guide for React and Vue) work with this server unchanged: set their `SSO_ISSUER` to this
-   server's address. See [starter-kits/README.md](starter-kits/README.md).
+2. The app uses a starter kit. The kits are in this repository, in `starter-kits/` (Laravel, Express, and a
+   guide for React and Vue). Their default `SSO_ISSUER` is this server's local address,
+   `http://localhost:8000`. See [starter-kits/README.md](starter-kits/README.md).
 
 What an app gets, for an app not using a kit:
 
@@ -262,20 +263,25 @@ directly with `Authorization: Bearer`.
 - As in the Spring Boot server: no two-factor sign-in, password recovery, self-registration, bulk import, apps
   without a client secret, or screens for managing roles.
 
-## Differences from the Spring Boot server
+## Differences from the earlier Spring Boot server
 
-| Spring Boot server | This server | Why |
+A record for people migrating.
+
+| Earlier Spring Boot server | This server | Why |
 |--------------------|-------------|-----|
 | SSO sessions in memory | Sessions in the database (`SESSION_DRIVER=database`) | Laravel's default; a restart no longer signs everyone out, and several instances work without sticky sessions |
 | Rate-limit counters in memory | Laravel's limiter, kept in the cache (the database by default) | Same reason |
 | `sid` is a hash of the session id | `sid` is a random value kept in the session | Laravel changes the session id at sign-in |
-| springdoc and Swagger UI, public | Scramble with the Scalar viewer at `/docs/api`, signed-in administrators only | The owner's choice of tool; the API map of an SSO need not be public |
+| springdoc with its own API viewer, public | Scramble with the Scalar viewer at `/docs/api`, signed-in administrators only | The owner's choice of tool; the API map of an SSO need not be public |
 | Admin client created at start-up | Created by `php artisan sso:install` | PHP has no single start-up |
 | Refuses to start with unsafe settings | `php artisan sso:check`, run at deploy | Same reason |
 | `api_audit_logs.user_id` / `client_id` left empty | Filled from the token | A fix the Spring Boot server had deferred |
 | Authorization codes last 5 minutes | 10 minutes | Fixed inside Passport |
 | Admin API reads roles from the token | Reads roles from the database on every call | A removed role stops working at once, not after 15 minutes |
 | Flyway SQL, PostgreSQL only | Laravel migrations with portable column types; MariaDB in development, SQLite for tests | Portability (PostgreSQL not yet tried) |
+| Apps registered there, with their own client ids and secrets | Every app must be registered again here; client ids and secrets do not carry over | The two servers keep separate databases |
+| Apps use its `SSO_ISSUER` | Apps need a new `SSO_ISSUER`: this server's address | The issuer is written into every token |
+| People signed in there | People sign in again here | Sessions and tokens are not shared |
 
 ## OpenID conformance
 
