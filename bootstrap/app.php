@@ -33,6 +33,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'sso.admin' => RequireSsoAdmin::class,
             'api.audit' => AuditApi::class,
         ]);
+        // Laravel sorts authentication ahead of unlisted middleware; the token has to be copied before it runs.
+        $middleware->prependToPriorityList(before: \Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class, prepend: \App\Http\Middleware\TokenFromPostBody::class);
         // Global, so calls that fail authentication or match no route are recorded too (it only acts on /api).
         $middleware->prepend(AuditApi::class);
         // Whose session it is comes first, then what that account still has to do.

@@ -12,6 +12,7 @@ use App\Http\Controllers\OAuth\EndSessionController;
 use App\Http\Controllers\OAuth\UserInfoController;
 use App\Http\Middleware\EnsureSessionOwner;
 use App\Http\Middleware\RequirePasswordChange;
+use App\Http\Middleware\TokenFromPostBody;
 use App\Sso\HealthProbe;
 use Illuminate\Support\Facades\Route;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
@@ -83,5 +84,5 @@ Route::withoutMiddleware([
     // Called by apps server to server.
     Route::post('/oauth2/token', [AccessTokenController::class, 'issueToken'])->middleware('throttle:sso-token');
     // Called by apps with a bearer token.
-    Route::match(['get', 'post'], '/userinfo', UserInfoController::class)->middleware(['auth:api', 'account.active']);
+    Route::match(['get', 'post'], '/userinfo', UserInfoController::class)->middleware([TokenFromPostBody::class, 'auth:api', 'account.active']);
 });

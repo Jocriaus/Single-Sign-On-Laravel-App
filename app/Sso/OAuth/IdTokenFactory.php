@@ -32,8 +32,7 @@ class IdTokenFactory
             $claims['nonce'] = $signIn->nonce;
         }
         if (in_array('profile', $scopes, true)) {
-            $claims['preferred_username'] = $user->username;
-            $claims['name'] = UserClaims::displayName($user);
+            $claims += UserClaims::standardProfile($user);
         }
         if (in_array('email', $scopes, true)) {
             $claims['email'] = $user->email;

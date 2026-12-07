@@ -5,8 +5,9 @@ here; every BulSU app sends them here to sign in and gets them back already sign
 who may use which app.
 
 It is the Laravel version of the Spring Boot server in the `Single-Sign-On-1` repository. Both use the same
-addresses, claims and token lifetimes, so an app moves from one to the other by changing only `SSO_ISSUER`. The two servers do not share a database. This one is built to the latest approved design:
-identity-only accounts, four standard roles, and a "who can sign in" rule per app.
+addresses, claims and token lifetimes, so an app moves from one to the other by changing only `SSO_ISSUER`. The two servers do not share a database. This one differs in how accounts and access
+work: accounts hold identity only, there are four standard roles, and each app can be limited to certain roles
+(a "who can sign in" rule per app).
 
 It is an OpenID Connect provider built on Laravel Passport 13. Pages are plain Blade with inline CSS; there is
 no JavaScript build.
@@ -138,11 +139,15 @@ What an app gets, for an app not using a kit:
   body (`client_secret_basic` or `client_secret_post`).
 - Scopes: `openid` (always), `profile`, `email`; a new app gets `openid profile email`. `sso.admin` only for
   apps allowed to administer the SSO.
+- Apps should start sign-in with a GET redirect to `/oauth2/authorize`. A cross-site form POST arrives
+  without the SSO session cookie, so the person is asked to sign in again.
 - Claims: `sub` (the user id as a string; never changes, even if the sign-in number does),
-  `preferred_username` (the sign-in number), `name`, `email`, `roles`, `user_type` (Admin, Employee or
-  Student), `sid` (the SSO session, for single logout). `/userinfo` also returns `user_id` and `user_profile`
-  (`first_name`, `last_name`, `middle_name`, `middle_initial`, and `studentNo` / `employeeNo` when the person
-  has them).
+  `preferred_username` (the sign-in number), `name`, `given_name`, `family_name`, `middle_name` (the three
+  name parts are left out when empty), `updated_at` (when the account last changed, in unix seconds), `email`,
+  `roles`, `user_type` (Admin, Employee or Student), `sid` (the SSO session, for single logout).
+  `/userinfo` also returns `user_id` and `user_profile` (`first_name`, `last_name`, `middle_name`,
+  `middle_initial`, and `studentNo` / `employeeNo` when the person has them). It takes the access token in the
+  `Authorization: Bearer` header, or in an `access_token` form field of a POST; never in the address.
 - Lifetimes: access token and ID token 15 minutes; refresh token 8 hours, replaced at every use; one app
   sign-in ends 8 hours after it started however often it is refreshed; authorization code 10 minutes. The SSO
   session ends after 120 minutes without activity.
@@ -226,6 +231,13 @@ directly with `Authorization: Bearer`.
 - `SSO_ADMIN_CLIENT_SECRET` is either empty or a random value of at least 24 characters.
 - On each deploy: `php artisan migrate --force`; on the first deploy also `php artisan db:seed --force` and
   `php artisan sso:install`, then sign in as `admin` straight away to replace `password123`.
+- `APP_KEY`: set it with `php artisan key:generate` and keep it. It protects sessions and cookies; changing it
+  signs everyone out.
+- Serve the site over HTTPS (terminate TLS at the web server or proxy in front of it).
+- Keep the signing key file `storage/oauth-private.key` out of version control, readable only by the web
+  server's account, and backed up.
+- Use a dedicated database account with a password, not `root` with none.
+- Sign in as `admin` and change its password before the server is reachable by others.
 - `php artisan sso:check` must print "Production settings look safe." Otherwise it lists each unsafe setting
   and exits with an error; run it in the deploy script.
 - `php artisan optimize` to cache configuration and routes. Run it again after every change to `.env`.
@@ -236,7 +248,7 @@ directly with `Authorization: Bearer`.
 
 - **Single-logout notices can make the browser wait.** They are sent after the response only under PHP-FPM.
   Under Apache mod_php or `php artisan serve`, the browser that is signing out waits until every app has
-  answered, up to about 8 seconds for each app that does not answer (3 seconds to connect, 5 in all). A failed
+  answered, up to about 5 seconds for each app that does not answer. A failed
   notice is not retried; it is logged as a warning.
 - **`php artisan serve` on Windows handles one request at a time.** An app that fetches this server's signing
   keys while it is handling a logout notice waits for this server, which is still waiting for the app, and the
@@ -267,5 +279,5 @@ directly with `Authorization: Bearer`.
 
 ## OpenID conformance
 
-Work to pass the OpenID Foundation's conformance tests is in progress (Milestone 5) and will be documented in
+Work to pass the OpenID Foundation's conformance tests is in progress and will be documented in
 `docs/conformance.md`.

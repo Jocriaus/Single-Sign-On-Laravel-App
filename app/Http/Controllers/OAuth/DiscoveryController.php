@@ -27,6 +27,13 @@ class DiscoveryController extends Controller
             'scopes_supported' => Scopes::ALLOWED,
             'token_endpoint_auth_methods_supported' => ['client_secret_basic', 'client_secret_post'],
             'code_challenge_methods_supported' => ['S256'],
+            'claims_supported' => [
+                'sub', 'iss', 'aud', 'exp', 'iat', 'auth_time', 'nonce', 'sid', 'name', 'given_name', 'family_name',
+                'middle_name', 'preferred_username', 'updated_at', 'email', 'roles', 'user_type',
+            ],
+            'request_parameter_supported' => false,
+            'request_uri_parameter_supported' => false,
+            'claims_parameter_supported' => false,
             'backchannel_logout_supported' => true,
             'backchannel_logout_session_supported' => true,
         ]);

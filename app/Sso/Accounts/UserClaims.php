@@ -44,6 +44,28 @@ class UserClaims
     }
 
     /**
+     * The standard OpenID profile claims. Name parts that are empty are left out.
+     *
+     * @return array<string, mixed>
+     */
+    public static function standardProfile(User $user): array
+    {
+        $claims = [
+            'name' => self::displayName($user),
+            'preferred_username' => $user->username,
+        ];
+        foreach (['given_name' => 'first_name', 'family_name' => 'last_name', 'middle_name' => 'middle_name'] as $claim => $column) {
+            $value = trim((string) $user->{$column});
+            if ($value !== '') {
+                $claims[$claim] = $value;
+            }
+        }
+        $claims['updated_at'] = $user->updated_at?->getTimestamp() ?? $user->created_at?->getTimestamp() ?? time();
+
+        return $claims;
+    }
+
+    /**
      * Claims for the userinfo endpoint.
      *
      * @param  list<string>  $scopes
@@ -58,8 +80,7 @@ class UserClaims
         ];
 
         if (in_array('profile', $scopes, true)) {
-            $claims['preferred_username'] = $user->username;
-            $claims['name'] = self::displayName($user);
+            $claims += self::standardProfile($user);
             $claims['user_profile'] = self::profile($user);
         }
         if (in_array('email', $scopes, true)) {
