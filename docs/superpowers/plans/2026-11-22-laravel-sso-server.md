@@ -18,8 +18,15 @@ one extra task (starter kits), each built by one agent and reviewed by another. 
 passing (2322 assertions). Work is on branch `feature/laravel-sso-server`; the last three commits are local
 only.
 
-**Owner decision, 2026-12-07:** this server replaces the Spring Boot server and stands alone. The starter kits
-now live in `starter-kits/` in this repository.
+**Owner decisions, 2026-12-07:**
+
+- This server replaces the Spring Boot server and stands alone. The starter kits now live in `starter-kits/`
+  in this repository.
+- Only an ICTO admin may create an admin-type account or change an account to that type. This confirms what
+  was built in Task 12.
+- The database is MariaDB or MySQL. PostgreSQL is not a target: the migrations still use portable column
+  types, but it has never been run and is not supported. Everything so far ran on MariaDB 10.4 (XAMPP) and, in
+  tests, on SQLite; MySQL itself has not been run.
 
 | Task | Status | Commits |
 |------|--------|---------|
@@ -73,11 +80,8 @@ now live in `starter-kits/` in this repository.
   `sso-admin-console` and the secret, tick all scopes, authorize, then send `GET /v1/user/me`. Two things may
   fail: the viewer may use a redirect address other than `{issuer}/docs/api`, and it may not send PKCE, which
   the admin client requires. The fallback is pasting an access token.
-- **Confirm a decision made during the build:** only an ICTO admin can create an admin-type account or change
-  an account to that type.
 - **Deployment choices:** PHP-FPM or Apache mod_php (under mod_php the browser waits up to about 5 seconds per
   app that does not answer a logout notice); the value of `SSO_TRUSTED_PROXIES`.
-- **PostgreSQL** has never been run. The migrations use portable types, but this is untested.
 - **Retiring the Spring Boot server.** Nothing in that repository was changed. Apps that used it need a new
   `SSO_ISSUER` and must be registered again here; client ids and secrets do not carry over.
 - **Certification** (USD 700 for members, USD 3,500 for non-members) is the owner's decision after deployment.
