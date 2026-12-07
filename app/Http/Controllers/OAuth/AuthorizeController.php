@@ -37,6 +37,9 @@ class AuthorizeController extends Controller
     /** What makes a request "the same request" when it comes back after the password was typed again. */
     private const REAUTH_FIELDS = ['client_id', 'redirect_uri', 'scope', 'state', 'nonce', 'code_challenge', 'prompt', 'max_age'];
 
+    /** How long after the password was typed again it still counts for the request that asked for it. */
+    private const TYPED_PASSWORD_SECONDS = 300;
+
     public function __construct(
         private AuthorizationServer $server,
         private SignInContext $context,
@@ -50,6 +53,9 @@ class AuthorizeController extends Controller
         $params = $request->input();
 
         try {
+            if (($params['response_type'] ?? null) !== 'code') {
+                throw $this->wrongResponseType($params);
+            }
             $authRequest = $this->server->validateAuthorizationRequest($psrRequest->withQueryParams($params));
             $client = Client::find($authRequest->getClient()->getIdentifier());
             if ($client === null) {
@@ -85,9 +91,10 @@ class AuthorizeController extends Controller
                 return $this->detour(route('login'), $request, $params);
             }
 
-            // 4. The app wants the password typed again (max_age=0: always).
+            // 4. The app wants the password typed again (max_age=0: always). Once typed, the mark stays until the
+            // code is issued, so a password change in between does not ask for it a third time.
             $authTime = $request->session()->get('sso.auth_time');
-            $typed = $this->pullTypedPassword($request, $params);
+            $typed = $this->typedPassword($request, $params, $authTime);
             $tooOld = $maxAge !== null && ($maxAge === 0 || now()->getTimestamp() - $authTime > $maxAge);
             if (! $typed && ($login || $tooOld)) {
                 if ($silent) {
@@ -120,7 +127,10 @@ class AuthorizeController extends Controller
                 ], 403)->header('Cache-Control', 'no-store');
             }
 
-            // 7. The code.
+            // 7. The code. A typed password counts for this one code only.
+            if ($typed) {
+                $request->session()->forget('sso.reauth');
+            }
             $this->context->set(SignIn::create([
                 'user_id' => $user->getKey(),
                 'client_id' => $client->getKey(),
@@ -213,21 +223,28 @@ class AuthorizeController extends Controller
 
     /**
      * Remembers that this request waits for the password to be typed. The login page marks it typed; the
-     * request then goes through once (pullTypedPassword).
+     * request then goes through once (typedPassword), and the mark is removed with the code.
      */
     private function awaitPassword(Request $request, array $params): void
     {
         $request->session()->put('sso.reauth', ['request' => $this->requestHash($params), 'signed_in' => false]);
     }
 
-    /** Whether the password was typed for this very request since it asked; the mark is used up. */
-    private function pullTypedPassword(Request $request, array $params): bool
+    /**
+     * Whether the password was typed for this very request, at most TYPED_PASSWORD_SECONDS ago (sso.auth_time is
+     * when it was typed). An older mark is dropped, and the request is checked as if it had none.
+     */
+    private function typedPassword(Request $request, array $params, int $authTime): bool
     {
         $mark = $request->session()->get('sso.reauth');
         if (! is_array($mark) || ($mark['signed_in'] ?? null) !== true || ($mark['request'] ?? null) !== $this->requestHash($params)) {
             return false;
         }
-        $request->session()->forget('sso.reauth');
+        if (now()->getTimestamp() - $authTime > self::TYPED_PASSWORD_SECONDS) {
+            $request->session()->forget('sso.reauth');
+
+            return false;
+        }
 
         return true;
     }
@@ -257,13 +274,49 @@ class AuthorizeController extends Controller
     /** The same error, sent to the app's validated redirect address with the state, as the library does. */
     private function backToApp(OAuthServerException $e, AuthorizationRequestInterface $authRequest): OAuthServerException
     {
-        $redirect = new OAuthServerException(
-            $e->getMessage(), $e->getCode(), $e->getErrorType(), $e->getHttpStatusCode(), $e->getHint(),
+        return $this->toApp(
+            $e,
             $authRequest->getRedirectUri() ?? Arr::wrap($authRequest->getClient()->getRedirectUri())[0],
+            $authRequest->getState(),
         );
-        $redirect->setPayload(['state' => $authRequest->getState(), ...$redirect->getPayload()]);
+    }
+
+    private function toApp(OAuthServerException $e, string $redirectUri, ?string $state): OAuthServerException
+    {
+        $redirect = new OAuthServerException(
+            $e->getMessage(), $e->getCode(), $e->getErrorType(), $e->getHttpStatusCode(), $e->getHint(), $redirectUri,
+        );
+        $redirect->setPayload(['state' => $state, ...$redirect->getPayload()]);
 
         return $redirect;
+    }
+
+    /**
+     * No response_type, or another one than code: the library refuses before it checks the app, so the app and
+     * its address are checked here. Only an active registered app, at one of its registered addresses exactly
+     * (or its only one when none is given), is sent the error (RFC 6749 section 4.1.2.1); anything else gets the
+     * error page.
+     */
+    private function wrongResponseType(array $params): OAuthServerException
+    {
+        $e = is_string($params['response_type'] ?? null)
+            ? new OAuthServerException('Only response_type=code is supported.', 0, 'unsupported_response_type')
+            : new OAuthServerException('response_type is missing.', 3, 'invalid_request');
+
+        $client = Client::findById($params['client_id'] ?? null);
+        if ($client === null || $client->revoked) {
+            return $e;
+        }
+        $registered = $client->redirect_uris ?? [];
+        $asked = $params['redirect_uri'] ?? null;
+        $redirectUri = match (true) {
+            $asked === null => count($registered) === 1 ? $registered[0] : null,
+            is_string($asked) && in_array($asked, $registered, true) => $asked,
+            default => null,
+        };
+        $state = $params['state'] ?? null;
+
+        return $redirectUri === null ? $e : $this->toApp($e, $redirectUri, is_string($state) ? $state : null);
     }
 
     /** Errors the library can send back to a validated app go there; anything else stays on this server. */

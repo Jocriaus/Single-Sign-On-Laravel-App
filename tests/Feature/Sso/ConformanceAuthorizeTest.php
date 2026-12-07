@@ -6,6 +6,7 @@ use App\Models\Client;
 use App\Models\Role;
 use App\Models\SignIn;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\OAuthFlow;
@@ -225,21 +226,56 @@ class ConformanceAuthorizeTest extends TestCase
         $this->assertSame(0, SignIn::count());
     }
 
-    /** No response_type: the library refuses before it has checked the return address, so this server shows its error page. */
     public function test_missing_response_type_is_an_error_not_a_crash(): void
     {
         $app = $this->registerApp();
         $this->signInToSso(User::factory()->create());
+        $query = ['response_type' => null, 'state' => 's-1', 'code_challenge' => $this->challenge(Str::random(64))];
+
+        $this->errorAtTheApp($this->authorize($app['client'], $query), 'invalid_request', 's-1');
+        // No redirect_uri: the app's only registered address.
+        $this->errorAtTheApp($this->authorize($app['client'], ['redirect_uri' => null] + $query), 'invalid_request', 's-1');
+        $this->assertSame(0, SignIn::count());
+    }
+
+    public function test_response_type_other_than_code_is_unsupported(): void
+    {
+        $app = $this->registerApp();
 
         $response = $this->authorize($app['client'], [
-            'response_type' => null,
-            'state' => 's-1',
+            'response_type' => 'token',
+            'state' => 's-2',
             'code_challenge' => $this->challenge(Str::random(64)),
         ]);
 
-        $response->assertStatus(400)->assertViewIs('oauth-error');
-        $this->assertFalse($response->headers->has('Location'));
-        $this->assertSame(0, SignIn::count());
+        $this->errorAtTheApp($response, 'unsupported_response_type', 's-2');
+        $this->assertNotEmpty($this->redirectQuery($response)['error_description']);
+    }
+
+    /** Only a registered, active app at one of its registered addresses is sent the error; otherwise the error page. */
+    public function test_a_bad_response_type_for_an_unchecked_app_or_address_gets_the_error_page(): void
+    {
+        $app = $this->registerApp(['redirect_uris' => "https://app.test/cb\nhttps://app.test/cb2"]);
+        $query = ['response_type' => null, 'state' => 's-3', 'code_challenge' => $this->challenge(Str::random(64))];
+        $page = function (TestResponse $response) {
+            $response->assertStatus(400)->assertViewIs('oauth-error');
+            $this->assertFalse($response->headers->has('Location'));
+        };
+
+        $page($this->authorize($app['client'], ['redirect_uri' => 'https://evil.test/cb'] + $query));
+        $page($this->authorize($app['client'], ['redirect_uri' => 'https://app.test/cb/'] + $query));
+        $page($this->authorize($app['client'], ['redirect_uri' => null] + $query));   // two addresses: which one?
+        $page($this->authorize($app['client'], ['client_id' => 'no-such-app'] + $query));
+
+        $clientQueries = 0;
+        DB::listen(function ($event) use (&$clientQueries) {
+            $clientQueries += str_contains($event->sql, 'oauth_clients') ? 1 : 0;
+        });
+        $page($this->authorize($app['client'], ['client_id' => "abc\0def"] + $query));
+        $this->assertSame(0, $clientQueries);
+
+        $app['client']->forceFill(['revoked' => true])->save();
+        $page($this->authorize($app['client'], $query));
     }
 
     public function test_an_app_with_pkce_switched_off_can_sign_in_without_it(): void
@@ -408,6 +444,92 @@ class ConformanceAuthorizeTest extends TestCase
         $this->travel(2)->seconds();
 
         $this->idToken($app, $this->follow($back), $verifier);
+    }
+
+    public function test_a_typed_password_counts_for_five_minutes(): void
+    {
+        $user = User::factory()->create();
+        $app = $this->registerApp();
+        $this->signInToSso($user);
+
+        [$params, $verifier] = $this->pkce(['prompt' => 'login']);
+        $this->authorize($app['client'], $params)->assertRedirect('/login');
+        $back = $this->typePassword($user);
+        $this->travel(4)->minutes();
+        $this->idToken($app, $this->follow($back), $verifier);
+
+        [$params] = $this->pkce(['prompt' => 'login']);
+        $this->authorize($app['client'], $params)->assertRedirect('/login');
+        $back = $this->typePassword($user);
+        $this->travel(6)->minutes();
+        $this->follow($back)->assertRedirect('/login');
+        $this->assertSame(1, SignIn::count());
+    }
+
+    public function test_a_user_who_must_change_password_types_it_only_once(): void
+    {
+        $user = User::factory()->mustChangePassword()->create();
+        $app = $this->registerApp();
+        $this->signInToSso($user);
+        [$params, $verifier] = $this->pkce(['prompt' => 'login']);
+
+        $this->authorize($app['client'], $params)->assertRedirect('/login');
+        $this->follow($this->typePassword($user))->assertRedirect('/change-password');
+        $back = $this->post('/change-password', [
+            'current_password' => self::PASSWORD,
+            'new_password' => 'a-brand-new-passphrase',
+            'new_password_confirmation' => 'a-brand-new-passphrase',
+        ])->assertRedirectContains('/oauth2/authorize');
+
+        $this->idToken($app, $this->follow($back), $verifier);
+        // Used up with the code.
+        $this->authorize($app['client'], $params)->assertRedirect('/login');
+    }
+
+    public function test_changing_a_parameter_after_typing_the_password_asks_again(): void
+    {
+        $user = User::factory()->create();
+        $app = $this->registerApp();
+        $this->signInToSso($user);
+        [$params] = $this->pkce(['prompt' => 'login']);
+
+        $this->authorize($app['client'], $params)->assertRedirect('/login');
+        $this->typePassword($user);
+
+        foreach (['state' => 'other', 'nonce' => 'other', 'scope' => 'openid', 'code_challenge' => $this->challenge(Str::random(64))] as $name => $value) {
+            $this->authorize($app['client'], [$name => $value] + $params)->assertRedirect('/login');
+        }
+        $this->assertSame(0, SignIn::count());
+    }
+
+    public function test_max_age_equal_to_the_elapsed_seconds_does_not_ask(): void
+    {
+        $app = $this->registerApp();
+        $this->freezeSecond();
+        $this->signInToSso(User::factory()->create())->withSession(['sso.auth_time' => now()->getTimestamp() - 5]);
+
+        [$params, $verifier] = $this->pkce(['max_age' => '5']);
+        $this->idToken($app, $this->authorize($app['client'], $params), $verifier);
+        [$params] = $this->pkce(['max_age' => '4']);
+        $this->authorize($app['client'], $params)->assertRedirect('/login');
+    }
+
+    public function test_a_second_tab_takes_over_the_waiting_request(): void
+    {
+        $user = User::factory()->create();
+        $app = $this->registerApp();
+        $this->signInToSso($user);
+        [$first] = $this->pkce(['prompt' => 'login']);
+        [$second, $verifier] = $this->pkce(['prompt' => 'login']);
+
+        $this->authorize($app['client'], $first)->assertRedirect('/login');
+        $this->authorize($app['client'], $second)->assertRedirect('/login');
+        $back = $this->typePassword($user);
+
+        // The password was typed for the second tab's request only.
+        $this->idToken($app, $this->follow($back), $verifier);
+        $this->authorize($app['client'], $first)->assertRedirect('/login');
+        $this->assertSame(1, SignIn::count());
     }
 
     public function test_another_account_typing_its_password_when_asked_again_ends_the_first_session(): void
