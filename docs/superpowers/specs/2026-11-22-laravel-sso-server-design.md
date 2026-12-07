@@ -2,8 +2,9 @@
 
 Date: 2026-11-22 · Source: `../Single-Sign-On-1` (Spring Boot, branch `feature/identity-and-app-access`)
 
-Status: **draft.** The owner has decided four things: build to the latest approved design, document the API
-with Scramble, use MariaDB, and build the OpenID Connect layer to pass the OpenID Foundation conformance suite. Every decision marked *(builder's call)* was made without asking and is open to correction.
+Status: **being built.** The owner has decided five things: build to the latest approved design, document the
+API with Scramble, use MariaDB, build the OpenID Connect layer to pass the OpenID Foundation conformance suite,
+and (2026-12-07) that this server replaces the Spring Boot server and stands alone. Every decision marked *(builder's call)* was made without asking and is open to correction.
 
 ## Intent
 
@@ -12,8 +13,10 @@ written in Laravel: the one place where people sign in, to which every BulSU app
 who may use which app. An app that works against the Spring Boot server must work against this one by changing
 only the server address (`SSO_ISSUER`).
 
-Why a Laravel version was wanted has not been stated. *(Builder's assumption: so a PHP/Laravel team can run and
-maintain the SSO on the stack it already uses.)*
+The owner's decision (2026-12-07): this server replaces the Spring Boot server and stands alone. It does not
+depend on the Spring Boot repository for anything, and the starter kits that apps install live in this
+repository's `starter-kits/` folder. Apps that used the Spring Boot server need a new `SSO_ISSUER` and must be
+registered again here; client ids, secrets and sign-ins do not carry over.
 
 ## What the source app is (evaluation)
 
@@ -282,4 +285,5 @@ messages the source does not fix, and the order of work inside a task.
 
 ## Open questions for the owner
 
-1. Is the purpose to replace the Spring Boot server, or to keep both?
+1. ~~Is the purpose to replace the Spring Boot server, or to keep both?~~ Answered 2026-12-07: it replaces it
+   and stands alone.

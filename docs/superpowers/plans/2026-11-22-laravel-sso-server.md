@@ -13,9 +13,13 @@
 <!-- progress:begin -->
 ## Progress
 
-Last updated: 2026-11-22 12:50. **18 of 22 tasks complete**, each built by one agent and reviewed by another.
-Task 19 is being built. The owner has asked to stop after Task 20. Suite at Task 18: 297 tests passing
-(1820 assertions). Work is on branch `feature/laravel-sso-server`.
+Last updated: 2026-12-07 15:40. Stopped at the owner's request after Task 20. **20 of 22 tasks complete**, plus
+one extra task (starter kits), each built by one agent and reviewed by another. Suite at the stop: 343 tests
+passing (2322 assertions). Work is on branch `feature/laravel-sso-server`; the last three commits are local
+only.
+
+**Owner decision, 2026-12-07:** this server replaces the Spring Boot server and stands alone. The starter kits
+now live in `starter-kits/` in this repository.
 
 | Task | Status | Commits |
 |------|--------|---------|
@@ -37,8 +41,9 @@ Task 19 is being built. The owner has asked to stop after Task 20. Suite at Task
 | 16. API documentation with Scramble | Done after one fix round | `f56ae99`, `4c24b49` |
 | 17. Rate limits, cleanup and the settings check | Done after one fix round | `b687a7b`, `cb83275` |
 | 18. Documentation and end-to-end check | Done, review clean | `96d7503` |
-| 19. Authorize parameters and optional PKCE | Being built | |
-| 20. Standard claims, discovery and user info | Next; the last task before the requested stop | |
+| 19. Authorize parameters and optional PKCE | Done after one fix round | `700f47b`, `13a2cf7` |
+| 20. Standard claims, discovery and user info | Done, review clean | `a317d79` |
+| Extra: starter kits brought into this repository | Done, review clean | `f36bf28` |
 | 21. Logout strictness | Not started | |
 | 22. Run the conformance suite | Not started; needs the owner's go-ahead | |
 
@@ -46,23 +51,17 @@ Task 19 is being built. The owner has asked to stop after Task 20. Suite at Task
 
 **Tasks still to build**
 
-1. **Task 19** (in progress): `prompt`, `max_age`, POST to the authorize endpoint, request objects refused,
-   PKCE as a per-app setting, tokens revoked when a code is reused.
-2. **Task 20**: standard name claims (`given_name`, `family_name`, `middle_name`, `updated_at`), a fuller
-   discovery document, access token accepted in a POST body at `/userinfo`. Also the README corrections listed
-   below.
-3. **Task 21**: stricter sign-out. A forged or altered `id_token_hint`, or an unregistered return address,
+1. **Task 21**: stricter sign-out. A forged or altered `id_token_hint`, or an unregistered return address,
    gets an error page and the session is left alone. This replaces Task 11's rule and its test.
-4. **Task 22**: run the OpenID Foundation conformance suite (Basic OP plan, 38 modules) locally in Docker, fix
+2. **Task 22**: run the OpenID Foundation conformance suite (Basic OP plan, 38 modules) locally in Docker, fix
    what fails, and write `docs/conformance.md`. The Config and both logout plans need HTTPS, so they wait for
    a deployed server.
 
 **After the tasks**
 
-5. One review of the whole branch on the most capable model, then one round of fixes for what it finds. It
+3. One review of the whole branch on the most capable model, then one round of fixes for what it finds. It
    should triage the deferred points below.
-6. Decide how the branch is merged (pull request or direct merge). The owner pushed the branch at Task 7;
-   commits since then are local only.
+4. Decide how the branch is merged (pull request or direct merge).
 
 **Needs the owner**
 
@@ -79,15 +78,17 @@ Task 19 is being built. The owner has asked to stop after Task 20. Suite at Task
 - **Deployment choices:** PHP-FPM or Apache mod_php (under mod_php the browser waits up to about 5 seconds per
   app that does not answer a logout notice); the value of `SSO_TRUSTED_PROXIES`.
 - **PostgreSQL** has never been run. The migrations use portable types, but this is untested.
+- **Retiring the Spring Boot server.** Nothing in that repository was changed. Apps that used it need a new
+  `SSO_ISSUER` and must be registered again here; client ids and secrets do not carry over.
 - **Certification** (USD 700 for members, USD 3,500 for non-members) is the owner's decision after deployment.
 
-**README corrections handed to Task 20**
+**Small corrections handed to Task 21**
 
-- "up to about 8 seconds" per unanswering app should be about 5 seconds.
-- Production checklist: add `APP_KEY`; terminate TLS in front of the server; keep the signing key file out of
-  git with restricted permissions; use a dedicated database account; sign in as `admin` and change its
-  password before the server is exposed.
-- Replace the internal wording "latest approved design" and "Milestone 5".
+- `tests/Feature/Docs/StarterKitsTest.php` forbids the words `swagger`, `8080` and `mvnw` in the main
+  `README.md` as well as under `starter-kits/`. That was a mistake in the brief. Restrict those three checks to
+  `starter-kits/`, then restore "springdoc and Swagger UI" in the README's differences table.
+- The same test should be skipped, not passed, when `git` is unavailable, and should also check that
+  `starter-kits/express/.gitignore` lists `.env` and `node_modules`.
 
 **Deferred points for the whole-branch review** (raised by reviewers; none blocked a task)
 
@@ -101,6 +102,9 @@ Task 19 is being built. The owner has asked to stop after Task 20. Suite at Task
 - The documentation page's viewer script is pinned to a version but has no integrity hash.
 - `state` on sign-out has no length limit; an app's logout address is written to the log as registered.
 - Passport logs every rejected bearer token as an error with a stack trace.
+- A code presented twice revokes that sign-in's tokens. Another registered app holding the used code could
+  trigger this; the effect is that the person signs in to that app again.
+- `/userinfo` accepts the token in a JSON POST body as well as a form body; the standard allows only a form.
 
 *Robustness*
 
@@ -114,6 +118,9 @@ Task 19 is being built. The owner has asked to stop after Task 20. Suite at Task
 - Console and API search does not escape `%` and `_`.
 - The rate limiter counts successful sign-ins too; a campus network with more than 30 sign-ins a minute from
   one address would be refused.
+- A cross-site form POST to `/oauth2/authorize` arrives without the session cookie and replaces it. The README
+  tells apps to use GET.
+- `state` with spaces at either end comes back trimmed.
 
 *Tests worth adding*
 
@@ -124,6 +131,13 @@ Task 19 is being built. The owner has asked to stop after Task 20. Suite at Task
 - A sign-out hint for one app with a return address registered only for another.
 - The overview page's exact counts and its 20-row limit.
 - Cleanup batching (the current test would pass without batching).
+- An array or empty `access_token` in a POST body; access tokens do not carry the new name claims.
+
+*Checks not repeated from this repository's copies of the starter kits*
+
+- A second browser staying signed in, the "You don't have access" page, and a second sign-out once the Express
+  kit holds the signing keys. All three passed on 2026-11-22 from the earlier copies, and the kit code differs
+  only in its default server address.
 
 **Differences from the plan text, decided during the build**
 
@@ -141,6 +155,10 @@ Task 19 is being built. The owner has asked to stop after Task 20. Suite at Task
 - Cleanup keeps any access-token record a live refresh token still depends on.
 - Only ICTO admins may create or switch to admin-type accounts.
 - The Scalar viewer's third-party proxy is switched off.
+- The re-authentication marker records that a password was really typed and is valid for 300 seconds.
+- A missing or unsupported `response_type` is answered with an error redirect when the app and its return
+  address check out exactly, otherwise with the error page.
+- The starter kits live in this repository, defaulting to `http://localhost:8000`.
 <!-- progress:end -->
 
 ## Global Constraints
@@ -1042,7 +1060,7 @@ Every error redirect carries the request's `state` unchanged. `LoginController::
 
 `AuthCodeRepository::isAuthCodeRevoked`: when the code is already revoked, revoke every access and refresh token of that code's sign-in before returning true.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 | Test | Asserts |
 |------|---------|
@@ -1064,10 +1082,10 @@ Every error redirect carries the request's `state` unchanged. `LoginController::
 | `test_prompt_none_for_a_user_who_must_change_password_returns_interaction_required` | — |
 | `test_prompt_none_for_a_user_the_app_refuses_returns_access_denied` | — |
 
-- [ ] **Step 2: Run** `php artisan test --filter=ConformanceAuthorizeTest`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `php artisan test`. Expected: PASS, including Task 7's tests that guests are sent to `/login`.
-- [ ] **Step 5: Commit** `git commit -am "Authorize parameters for conformance; PKCE per app"`
+- [x] **Step 2: Run** `php artisan test --filter=ConformanceAuthorizeTest`. Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `php artisan test`. Expected: PASS, including Task 7's tests that guests are sent to `/login`.
+- [x] **Step 5: Commit** `git commit -am "Authorize parameters for conformance; PKCE per app"`
 
 ### Task 20: Standard claims, discovery and user info
 
@@ -1078,7 +1096,7 @@ Every error redirect carries the request's `state` unchanged. `LoginController::
 **Interfaces:**
 - Produces: `UserClaims::standardProfile(User $user): array` — `name`, `preferred_username`, and when not empty `given_name` (first name), `family_name` (last name), `middle_name`; always `updated_at` (unix seconds of `users.updated_at`). Used by both the ID token and `/userinfo` for scope `profile`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 | Test | Asserts |
 |------|---------|
@@ -1090,10 +1108,10 @@ Every error redirect carries the request's `state` unchanged. `LoginController::
 | `test_userinfo_accepts_the_token_in_a_post_body` | `POST /userinfo` with form field `access_token` → 200, same `sub` |
 | `test_userinfo_sub_matches_the_id_token_sub` | — |
 
-- [ ] **Step 2: Run** `php artisan test --filter=ConformanceClaimsTest`. Expected: FAIL.
-- [ ] **Step 3: Implement.** For the POST body token, a small middleware on `/userinfo` copies `access_token` from the form into the `Authorization` header when that header is absent.
-- [ ] **Step 4: Run** `php artisan test`. Expected: PASS.
-- [ ] **Step 5: Commit** `git commit -am "Standard claims, fuller discovery, token in POST body"`
+- [x] **Step 2: Run** `php artisan test --filter=ConformanceClaimsTest`. Expected: FAIL.
+- [x] **Step 3: Implement.** For the POST body token, a small middleware on `/userinfo` copies `access_token` from the form into the `Authorization` header when that header is absent.
+- [x] **Step 4: Run** `php artisan test`. Expected: PASS.
+- [x] **Step 5: Commit** `git commit -am "Standard claims, fuller discovery, token in POST body"`
 
 ### Task 21: Logout strictness
 
