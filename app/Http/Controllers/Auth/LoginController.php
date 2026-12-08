@@ -74,7 +74,7 @@ class LoginController extends Controller
     /** Signs out of the SSO and of every app signed in from this browser session. */
     public function logout(Request $request, BackChannelLogout $logout): RedirectResponse
     {
-        $this->endSession($request, $logout);
+        $logout->endBrowserSession($request);
 
         return redirect('/login?logout');
     }
@@ -93,7 +93,7 @@ class LoginController extends Controller
 
         if ($current !== null && ! $sameAccount) {
             $carried = array_filter(['url.intended' => $session->get('url.intended'), 'sso.reauth' => $session->get('sso.reauth')]);
-            $this->endSession($request, $logout);
+            $logout->endBrowserSession($request);
             $session->put($carried);
         }
 
@@ -109,19 +109,6 @@ class LoginController extends Controller
         if (is_array($session->get('sso.reauth'))) {
             $session->put('sso.reauth.signed_in', true);
         }
-    }
-
-    private function endSession(Request $request, BackChannelLogout $logout): void
-    {
-        $user = $request->user();
-        $sid = $request->session()->get('sso.sid');
-        if ($user !== null && is_string($sid) && $sid !== '') {
-            $logout->signOutSession($user, $sid);
-        }
-
-        Auth::logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
     }
 
     private function back(string $error, string $username): RedirectResponse

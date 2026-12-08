@@ -16,8 +16,7 @@ no JavaScript build.
 ## Requirements
 
 - PHP 8.2 and Composer.
-- MariaDB (XAMPP's works). PostgreSQL should work by changing the `DB_` settings in `.env` (with
-  `DB_CONNECTION=pgsql`), but needs `pdo_pgsql` switched on in `php.ini` and has not been tried yet.
+- MariaDB or MySQL (XAMPP's MariaDB works).
 - For the tests: `pdo_sqlite` (they run on an in-memory SQLite database).
 
 ## Running locally
@@ -163,6 +162,10 @@ tells every app opened from that browser (OpenID Connect back-channel logout, fo
 single-logout address). The same person in another browser stays signed in. Changing someone's sign-in number
 or disabling their account signs them out of every app in every browser.
 
+**Sign-out requests from an app are checked.** A sign-out request (`/connect/logout`) with a forged or altered
+`id_token_hint`, or with a return address that is not registered, shows an error page and leaves the person
+signed in. An app must register its sign-out return address exactly as it will send it, character for character.
+
 ## The admin API
 
 A JSON API under `/api/v1`, called with an access token from this server (`Authorization: Bearer ...`):
@@ -259,7 +262,7 @@ directly with `Authorization: Bearer`.
 - **Authorization codes last 10 minutes** (the Spring Boot server uses 5). Passport fixes this value.
 - **Signing in from the API documentation page** has not been tested in a browser (see
   [The admin API](#the-admin-api)).
-- **PostgreSQL** has not been tried; development uses MariaDB and the tests use SQLite.
+- **PostgreSQL is not supported.** Development uses MariaDB and the tests use SQLite; MySQL should behave the same as MariaDB but has not been run.
 - As in the Spring Boot server: no two-factor sign-in, password recovery, self-registration, bulk import, apps
   without a client secret, or screens for managing roles.
 
@@ -272,13 +275,13 @@ A record for people migrating.
 | SSO sessions in memory | Sessions in the database (`SESSION_DRIVER=database`) | Laravel's default; a restart no longer signs everyone out, and several instances work without sticky sessions |
 | Rate-limit counters in memory | Laravel's limiter, kept in the cache (the database by default) | Same reason |
 | `sid` is a hash of the session id | `sid` is a random value kept in the session | Laravel changes the session id at sign-in |
-| springdoc with its own API viewer, public | Scramble with the Scalar viewer at `/docs/api`, signed-in administrators only | The owner's choice of tool; the API map of an SSO need not be public |
+| springdoc and Swagger UI, public | Scramble with the Scalar viewer at `/docs/api`, signed-in administrators only | The owner's choice of tool; the API map of an SSO need not be public |
 | Admin client created at start-up | Created by `php artisan sso:install` | PHP has no single start-up |
 | Refuses to start with unsafe settings | `php artisan sso:check`, run at deploy | Same reason |
 | `api_audit_logs.user_id` / `client_id` left empty | Filled from the token | A fix the Spring Boot server had deferred |
 | Authorization codes last 5 minutes | 10 minutes | Fixed inside Passport |
 | Admin API reads roles from the token | Reads roles from the database on every call | A removed role stops working at once, not after 15 minutes |
-| Flyway SQL, PostgreSQL only | Laravel migrations with portable column types; MariaDB in development, SQLite for tests | Portability (PostgreSQL not yet tried) |
+| Flyway SQL, PostgreSQL only | Laravel migrations; MariaDB or MySQL, with SQLite for tests | Matches the university's XAMPP stack |
 | Apps registered there, with their own client ids and secrets | Every app must be registered again here; client ids and secrets do not carry over | The two servers keep separate databases |
 | Apps use its `SSO_ISSUER` | Apps need a new `SSO_ISSUER`: this server's address | The issuer is written into every token |
 | People signed in there | People sign in again here | Sessions and tokens are not shared |

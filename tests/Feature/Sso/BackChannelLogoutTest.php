@@ -304,6 +304,7 @@ class BackChannelLogoutTest extends TestCase
             'iss' => config('sso.issuer'),
             'sub' => (string) $user->id,
             'aud' => $app['client']->id,
+            'sid' => 'an-old-session',
             'iat' => time() - 3600,
             'exp' => time() - 2700,
         ]);
@@ -315,7 +316,7 @@ class BackChannelLogoutTest extends TestCase
         ]))->assertRedirect('https://library.test/bye?from=sso&state=a%20b%26c');
         $this->assertGuest();
 
-        $this->signInToSso(User::factory()->create());
+        $this->signInToSso($user);
         $this->post('/connect/logout', [
             'id_token_hint' => $tokens['id_token'],
             'client_id' => $app['client']->id,
@@ -325,7 +326,7 @@ class BackChannelLogoutTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_unregistered_post_logout_address_is_ignored(): void
+    public function test_unregistered_post_logout_address_shows_the_error_page(): void
     {
         Http::fake();
         $app = $this->appAt('library');
@@ -336,12 +337,12 @@ class BackChannelLogoutTest extends TestCase
             'id_token_hint' => $tokens['id_token'],
             'post_logout_redirect_uri' => 'https://evil.test/',
             'state' => 'xyz',
-        ]))->assertRedirect('/login?logout');
+        ]))->assertStatus(400)->assertSee("This sign-out request isn't valid.", false);
 
-        $this->assertGuest();
-        $this->assertNull(session('sso.sid'));
-        $this->assertSame(0, SignIn::count());
-        Http::assertSentCount(1);
+        $this->assertAuthenticated();
+        $this->assertNotNull(session('sso.sid'));
+        $this->assertSame(1, SignIn::count());
+        Http::assertNothingSent();
     }
 
     public function test_the_hint_must_name_the_app_that_sent_client_id(): void
@@ -356,11 +357,11 @@ class BackChannelLogoutTest extends TestCase
             'id_token_hint' => $tokens['id_token'],
             'client_id' => $grades['client']->id,
             'post_logout_redirect_uri' => 'https://library.test/signed-out',
-        ]))->assertRedirect('/login?logout');
-        $this->assertGuest();
+        ]))->assertStatus(400);
+        $this->assertAuthenticated();
     }
 
-    public function test_a_hint_that_does_not_verify_names_no_app(): void
+    public function test_a_hint_that_does_not_verify_is_refused(): void
     {
         Http::fake();
         $app = $this->appAt('library');
@@ -371,9 +372,9 @@ class BackChannelLogoutTest extends TestCase
         $this->get('/connect/logout?'.http_build_query([
             'id_token_hint' => "{$header}.{$payload}.c2lnbmF0dXJl",
             'post_logout_redirect_uri' => 'https://library.test/signed-out',
-        ]))->assertRedirect('/login?logout');
-        $this->assertGuest();
-        $this->assertSame(0, SignIn::count());
+        ]))->assertStatus(400);
+        $this->assertAuthenticated();
+        $this->assertSame(1, SignIn::count());
     }
 
     public function test_logout_without_an_sso_session_just_redirects(): void

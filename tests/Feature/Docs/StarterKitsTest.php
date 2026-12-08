@@ -55,11 +55,11 @@ class StarterKitsTest extends TestCase
 
         foreach ($paths as $path) {
             $text = strtolower((string) file_get_contents($path));
-            foreach (['8080', 'single-sign-on-1', 'mvnw', 'swagger'] as $needle) {
-                $this->assertStringNotContainsString($needle, $text, "$path mentions $needle");
-            }
+            $this->assertStringNotContainsString('single-sign-on-1', $text, "$path mentions the old server");
             if (str_contains($path, '/starter-kits/')) {
-                $this->assertStringNotContainsString('spring', $text, "$path mentions Spring");
+                foreach (['8080', 'mvnw', 'swagger', 'spring'] as $needle) {
+                    $this->assertStringNotContainsString($needle, $text, "$path mentions $needle");
+                }
             }
         }
     }
@@ -72,6 +72,16 @@ class StarterKitsTest extends TestCase
 
     public function test_kit_code_is_not_shipped_with_dependencies_or_secrets(): void
     {
+        $inside = shell_exec('git -C '.escapeshellarg($this->root()).' rev-parse --is-inside-work-tree 2>&1');
+        if (trim((string) $inside) !== 'true') {
+            $this->markTestSkipped('git is unavailable or this is not a git checkout.');
+        }
+
+        $ignore = (string) file_get_contents($this->root().'/starter-kits/express/.gitignore');
+        foreach (['.env', 'node_modules'] as $entry) {
+            $this->assertMatchesRegularExpression('#^/?'.preg_quote($entry, '#').'/?\s*$#m', $ignore, "$entry is not git-ignored");
+        }
+
         foreach (['starter-kits/express/node_modules', 'starter-kits/express/.env'] as $path) {
             $out = shell_exec('git -C '.escapeshellarg($this->root()).' ls-files -- '.escapeshellarg($path));
             $this->assertSame('', trim((string) $out), "$path is tracked");

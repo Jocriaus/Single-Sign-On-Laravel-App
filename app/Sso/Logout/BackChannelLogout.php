@@ -7,6 +7,8 @@ use App\Models\SignIn;
 use App\Models\User;
 use App\Sso\OAuth\SigningKey;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -25,6 +27,20 @@ class BackChannelLogout
 
     public function __construct(private SigningKey $key)
     {
+    }
+
+    /** Ends the SSO session of this browser: its app sign-ins, then the login and the session itself. */
+    public function endBrowserSession(Request $request): void
+    {
+        $user = $request->user();
+        $sid = $request->session()->get('sso.sid');
+        if ($user !== null && is_string($sid) && $sid !== '') {
+            $this->signOutSession($user, $sid);
+        }
+
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
     }
 
     /** The user's sign-ins made from one SSO browser session. */
