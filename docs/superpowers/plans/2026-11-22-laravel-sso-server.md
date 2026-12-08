@@ -13,10 +13,9 @@
 <!-- progress:begin -->
 ## Progress
 
-Last updated: 2026-12-07 15:40. Stopped at the owner's request after Task 20. **20 of 22 tasks complete**, plus
-one extra task (starter kits), each built by one agent and reviewed by another. Suite at the stop: 343 tests
-passing (2322 assertions). Work is on branch `feature/laravel-sso-server`; the last three commits are local
-only.
+Last updated: 2026-12-08 20:35. **21 of 22 tasks complete**, plus one extra task (starter kits), each built by
+one agent and reviewed by another. Suite after Task 21: 364 tests passing (2521 assertions). Work is on branch
+`feature/laravel-sso-server`. Waiting for the owner's go-ahead for Task 22.
 
 **Owner decisions, 2026-12-07:**
 
@@ -51,29 +50,28 @@ only.
 | 19. Authorize parameters and optional PKCE | Done after one fix round | `700f47b`, `13a2cf7` |
 | 20. Standard claims, discovery and user info | Done, review clean | `a317d79` |
 | Extra: starter kits brought into this repository | Done, review clean | `f36bf28` |
-| 21. Logout strictness | Not started | |
+| 21. Logout strictness | Done, review clean | `01de0f8` |
 | 22. Run the conformance suite | Not started; needs the owner's go-ahead | |
 
 ### What remains
 
 **Tasks still to build**
 
-1. **Task 21**: stricter sign-out. A forged or altered `id_token_hint`, or an unregistered return address,
-   gets an error page and the session is left alone. This replaces Task 11's rule and its test.
-2. **Task 22**: run the OpenID Foundation conformance suite (Basic OP plan, 38 modules) locally in Docker, fix
+1. **Task 22**: run the OpenID Foundation conformance suite (Basic OP plan, 38 modules) locally in Docker, fix
    what fails, and write `docs/conformance.md`. The Config and both logout plans need HTTPS, so they wait for
    a deployed server.
 
 **After the tasks**
 
-3. One review of the whole branch on the most capable model, then one round of fixes for what it finds. It
+2. One review of the whole branch on the most capable model, then one round of fixes for what it finds. It
    should triage the deferred points below.
-4. Decide how the branch is merged (pull request or direct merge).
+3. Decide how the branch is merged (pull request or direct merge).
 
 **Needs the owner**
 
 - **Go-ahead for Task 22.** It adds `127.0.0.1 localhost.emobix.co.uk` to the Windows `hosts` file
-  (administrator prompt) and pulls and runs the conformance suite's Docker images.
+  (administrator prompt) and pulls and runs the conformance suite's Docker images. Docker Desktop was not
+  running when checked on 2026-12-08 and has to be started first.
 - **Browser check of `/docs/api`.** Nobody has signed in from the documentation page. Steps: set
   `SSO_ADMIN_CLIENT_SECRET` to 32 random characters, run `php artisan sso:install` and `php artisan serve`,
   sign in as an ICTO admin, open `/docs/api`, choose the OAuth2 authorization-code option, enter client id
@@ -85,14 +83,6 @@ only.
 - **Retiring the Spring Boot server.** Nothing in that repository was changed. Apps that used it need a new
   `SSO_ISSUER` and must be registered again here; client ids and secrets do not carry over.
 - **Certification** (USD 700 for members, USD 3,500 for non-members) is the owner's decision after deployment.
-
-**Small corrections handed to Task 21**
-
-- `tests/Feature/Docs/StarterKitsTest.php` forbids the words `swagger`, `8080` and `mvnw` in the main
-  `README.md` as well as under `starter-kits/`. That was a mistake in the brief. Restrict those three checks to
-  `starter-kits/`, then restore "springdoc and Swagger UI" in the README's differences table.
-- The same test should be skipped, not passed, when `git` is unavailable, and should also check that
-  `starter-kits/express/.gitignore` lists `.env` and `node_modules`.
 
 **Deferred points for the whole-branch review** (raised by reviewers; none blocked a task)
 
@@ -111,6 +101,11 @@ only.
 - `/userinfo` accepts the token in a JSON POST body as well as a form body; the standard allows only a form.
 
 *Robustness*
+
+- `Client::findById` does not exclude revoked apps; two callers check `revoked` themselves and three do not.
+  No screen or API route sets `revoked` today, so this matters only if the database is changed directly.
+- A stolen but genuine ID token for a person can still be used to sign that person out, and a bare visit to
+  `/connect/logout` signs the visitor out. Both are inherent to this kind of sign-out and predate Task 21.
 
 - The token endpoint decrypts the code or refresh token a second time (about 91 ms). The ids could be captured
   from the library's own hooks instead, which would also remove the expiry reset in `AccessTokenRepository`.
@@ -1140,7 +1135,7 @@ Decision table for `GET|POST /connect/logout`:
 
 This replaces Task 11's rule that an unregistered address lands on `/login?logout`; update that test to expect the error page. The `logout-error` page says "This sign-out request isn't valid." and offers a Sign out button that posts to `/logout`.
 
-- [ ] **Step 1: Write the failing tests**, one per row of the table, plus:
+- [x] **Step 1: Write the failing tests**, one per row of the table, plus:
 
 | Test | Asserts |
 |------|---------|
@@ -1149,10 +1144,10 @@ This replaces Task 11's rule that an unregistered address lands on `/login?logou
 | `test_an_expired_id_token_is_still_accepted_as_a_hint` | `travel(1)->hours()` → still signs out and redirects |
 | `test_back_channel_notification_is_sent_before_the_redirect_is_followed` | `Http::assertSent` for the app's address; token `events` value serialises as `{}`; `iat` is not in the future |
 
-- [ ] **Step 2: Run** `php artisan test --filter=ConformanceLogoutTest`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `php artisan test`. Expected: PASS.
-- [ ] **Step 5: Commit** `git commit -am "Stricter RP-initiated logout for conformance"`
+- [x] **Step 2: Run** `php artisan test --filter=ConformanceLogoutTest`. Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `php artisan test`. Expected: PASS.
+- [x] **Step 5: Commit** `git commit -am "Stricter RP-initiated logout for conformance"`
 
 ### Task 22: Run the conformance suite
 
