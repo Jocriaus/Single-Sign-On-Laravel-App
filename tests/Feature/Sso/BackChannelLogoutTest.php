@@ -116,6 +116,39 @@ class BackChannelLogoutTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_signing_out_through_an_app_after_the_sso_session_idled_out_still_signs_out_the_other_apps(): void
+    {
+        Http::fake();
+        $user = User::factory()->create();
+        $library = $this->appAt('library');
+        $grades = $this->appAt('grades');
+        $this->signInToSso($user);
+        $sid = session('sso.sid');
+        $first = $this->signInToApp($library);
+        $second = $this->signInToApp($grades);
+
+        // More than two hours in the apps: the browser comes back to the SSO without a session.
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+
+        $this->get('/connect/logout?'.http_build_query([
+            'id_token_hint' => $first['id_token'],
+            'post_logout_redirect_uri' => 'https://library.test/signed-out',
+            'state' => 's',
+        ]))->assertRedirect('https://library.test/signed-out?state=s');
+
+        $tokens = $this->logoutTokens();
+        Http::assertSentCount(2);
+        $claims = $this->claims($tokens['https://grades.test/backchannel-logout'][0]);
+        $this->assertSame($grades['client']->id, $claims['aud']);
+        $this->assertSame($sid, $claims['sid']);
+        $this->assertSame((string) $user->id, $claims['sub']);
+        $this->refresh($grades, $second['refresh_token'])->assertStatus(400)->assertJson(['error' => 'invalid_grant']);
+        $this->getJson('/userinfo', $this->bearer($second['access_token']))->assertStatus(401);
+        $this->assertSame(0, SignIn::count());
+        $this->assertGuest();
+    }
+
     public function test_the_logout_token_passes_the_starter_kits_checks(): void
     {
         Http::fake();

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\OAuth;
 
 use App\Http\Controllers\Controller;
 use App\Models\Client;
+use App\Models\User;
 use App\Sso\Logout\BackChannelLogout;
 use App\Sso\OAuth\SigningKey;
 use DomainException;
@@ -15,7 +16,8 @@ use UnexpectedValueException;
 
 /**
  * RP-initiated logout: an app sends the browser here to sign the user out of the SSO and of every app
- * signed in from this browser session. A request that can't be trusted gets an error page, never a redirect.
+ * signed in from this browser session, or from the SSO session its id_token_hint names. A request that can't be
+ * trusted gets an error page, never a redirect.
  */
 class EndSessionController extends Controller
 {
@@ -30,6 +32,7 @@ class EndSessionController extends Controller
         }
 
         $client = null;
+        $claims = null;
         if ($hint !== null) {
             $claims = is_string($hint) ? $this->verifiedHint($hint, $request, $key) : null;
             $client = $claims === null ? null : Client::findById($claims['aud']);
@@ -47,6 +50,11 @@ class EndSessionController extends Controller
             return $this->refuse($request);
         }
 
+        // The hint names the SSO session the app was signed in from: its app sign-ins end even when this
+        // browser's SSO session has already idled out (using an app does not keep it alive).
+        if ($claims !== null && ($hinted = User::find($claims['sub'])) !== null) {
+            $logout->signOutSession($hinted, $claims['sid']);
+        }
         $logout->endBrowserSession($request);
 
         if ($uri === null) {
