@@ -146,6 +146,12 @@ class AccountService
         if ($actor->is($user) && ! $names->contains('ICTO_ADMIN')) {
             throw ValidationException::withMessages(['roles' => "You can't remove your own ICTO admin role."]);
         }
+        // Whoever set the temporary password (an Admin may reset a role-less account) still knows it, so the
+        // account gains no role until its owner has chosen their own. Keeping or removing roles is fine.
+        $held = $user->roles()->whereNotIn('role_name', Role::AUTOMATIC)->pluck('roles.id');
+        if ($user->must_change_password && $roles->pluck('id')->diff($held)->isNotEmpty()) {
+            throw ValidationException::withMessages(['roles' => 'This account still has a temporary password. The person must sign in and choose their own password before being given a role.']);
+        }
 
         DB::transaction(function () use ($actor, $user, $roles) {
             $automatic = Role::whereIn('role_name', Role::AUTOMATIC)->pluck('id');

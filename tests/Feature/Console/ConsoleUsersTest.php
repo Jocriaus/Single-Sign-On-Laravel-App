@@ -180,6 +180,18 @@ class ConsoleUsersTest extends TestCase
         $this->assertMatchesRegularExpression('/value="ADMIN"[^>]*checked/', $this->get($url)->getContent());
     }
 
+    public function test_the_roles_form_says_why_no_role_is_given_while_a_temporary_password_is_outstanding(): void
+    {
+        $this->signInToSso($this->icto());
+        $user = $this->student(['must_change_password' => true]);
+        $url = '/admin/users/'.$user->id;
+
+        $this->from($url)->post($url.'/roles', ['roles' => ['ADMIN']])->assertRedirect($url);
+
+        $this->get($url)->assertOk()->assertSee('This account still has a temporary password. The person must sign in and choose their own password before being given a role.');
+        $this->assertSame(['STUDENT'], $user->fresh()->roleNames());
+    }
+
     public function test_only_icto_admins_see_and_can_post_roles(): void
     {
         $admin = User::factory()->employee()->withRole('ADMIN')->create();

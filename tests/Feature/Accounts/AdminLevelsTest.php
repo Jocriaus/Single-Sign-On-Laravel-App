@@ -29,9 +29,13 @@ class AdminLevelsTest extends TestCase
         return User::factory()->employee()->withRole('ADMIN')->create();
     }
 
+    /** The built-in ICTO admin, once it has chosen its own password (a temporary one blocks new roles). */
     private function icto(): User
     {
-        return User::findByUsername('admin');
+        $icto = User::findByUsername('admin');
+        $icto->forceFill(['must_change_password' => false])->save();
+
+        return $icto;
     }
 
     private function details(User $user, array $overrides = []): array
@@ -154,6 +158,10 @@ class AdminLevelsTest extends TestCase
         foreach ($this->actions() as $action) {
             $action($icto, $target);
         }
+        // The reset left a temporary password: no new role until the person has chosen their own.
+        $this->refuses(fn () => $this->accounts->setRoles($icto, $target, ['ICTO_ADMIN']), ValidationException::class,
+            'This account still has a temporary password. The person must sign in and choose their own password before being given a role.');
+        $target->forceFill(['must_change_password' => false])->save();
         $this->accounts->setRoles($icto, $target, ['icto_admin', 'hr_staff', 'student', 'EMPLOYEE']);
 
         $this->assertTrue($this->accounts->canManage($icto, $target));
@@ -188,6 +196,7 @@ class AdminLevelsTest extends TestCase
         $this->accounts->resetPassword($icto, $student);
         $this->accounts->requirePasswordChange($icto, $student);
         $this->accounts->setEnabled($icto, $student, false);
+        $student->forceFill(['must_change_password' => false])->save();   // the person chose their own password
         $this->accounts->setRoles($icto, $student, ['HR_STAFF']);
 
         $logs = ActivityLog::where('user_id', $icto->id)->pluck('activity');
@@ -257,6 +266,39 @@ class AdminLevelsTest extends TestCase
 
         $this->assertSame(['EMPLOYEE', 'HR_STAFF'], $target->roleNames());
         $this->assertFalse($this->accounts->canManage($this->admin(), $target));
+    }
+
+    public function test_no_role_is_given_while_a_temporary_password_is_outstanding(): void
+    {
+        $message = 'This account still has a temporary password. The person must sign in and choose their own password before being given a role.';
+        $icto = $this->icto();
+        // An admin-type account an ICTO admin added but has not yet given a role: an Admin may reset its password.
+        $target = User::factory()->adminType()->create(['username' => 'new-admin']);
+        $temporary = $this->accounts->resetPassword($this->admin(), $target);
+
+        $this->refuses(fn () => $this->accounts->setRoles($icto, $target->fresh(), ['ADMIN']), ValidationException::class, $message);
+        $this->assertSame([], $target->fresh()->roleNames());
+
+        // The person signs in with the temporary password and chooses their own.
+        $this->post('/login', ['username' => 'new-admin', 'password' => $temporary])->assertRedirect('/');
+        $this->post('/change-password', [
+            'current_password' => $temporary,
+            'new_password' => 'my-own-passphrase-1',
+            'new_password_confirmation' => 'my-own-passphrase-1',
+        ])->assertRedirect('/');
+
+        $this->accounts->setRoles($icto, $target->fresh(), ['ADMIN']);
+        $this->assertSame(['ADMIN'], $target->fresh()->roleNames());
+    }
+
+    public function test_roles_can_be_kept_or_removed_while_a_temporary_password_is_outstanding(): void
+    {
+        $holder = User::factory()->employee()->withRole('ADMIN')->withRole('HR_STAFF')->mustChangePassword()->create();
+
+        $this->accounts->setRoles($this->icto(), $holder, ['ADMIN', 'HR_STAFF']);
+        $this->accounts->setRoles($this->icto(), $holder, ['HR_STAFF']);
+
+        $this->assertSame(['EMPLOYEE', 'HR_STAFF'], $holder->fresh()->roleNames());
     }
 
     public function test_a_refused_password_reset_changes_nothing(): void
