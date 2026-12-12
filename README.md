@@ -288,5 +288,6 @@ A record for people migrating.
 
 ## OpenID conformance
 
-Work to pass the OpenID Foundation's conformance tests is in progress and will be documented in
-`docs/conformance.md`.
+A local run of the OpenID Foundation's Basic OP conformance plan on 2026-12-12 ended with 21 modules passed,
+6 warnings, 4 for review (screenshots), 4 skipped and 0 failed; it was not a certification. Details, how to
+repeat it and the plans still to run are in [`docs/conformance.md`](docs/conformance.md).
