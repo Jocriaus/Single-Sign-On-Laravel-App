@@ -18,7 +18,8 @@ class OverviewController extends Controller
             'lockedCount' => User::where('account_locked', true)->count(),
             'mustChangeCount' => User::where('must_change_password', true)->count(),
             'appCount' => $request->user()->hasRole('ICTO_ADMIN') ? Client::count() : null,
-            'activity' => ActivityLog::with('user')->latest('created_at')->latest('id')->limit(20)->get(),
+            // The id is the order the rows were written in, and the primary key: no sort over the whole table.
+            'activity' => ActivityLog::with('user')->orderByDesc('id')->limit(20)->get(),
         ]);
     }
 }

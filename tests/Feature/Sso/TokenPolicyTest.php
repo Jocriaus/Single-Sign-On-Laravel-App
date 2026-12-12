@@ -2,11 +2,16 @@
 
 namespace Tests\Feature\Sso;
 
+use App\Models\ActivityLog;
 use App\Models\Role;
 use App\Models\SignIn;
 use App\Models\User;
+use App\Sso\OAuth\AccessToken;
+use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Laravel\Passport\Bridge\Client as BridgeClient;
+use League\OAuth2\Server\CryptKey;
 use Tests\Support\OAuthFlow;
 use Tests\TestCase;
 
@@ -172,6 +177,37 @@ class TokenPolicyTest extends TestCase
             $this->assertArrayNotHasKey('access_token', $response->json());
         }
         $this->assertSame(0, DB::table('oauth_access_tokens')->count());
+    }
+
+    public function test_a_code_exchange_logs_one_token_issue_and_refreshes_log_none(): void
+    {
+        $user = User::factory()->create();
+        $issued = fn () => ActivityLog::where([
+            'activity' => 'Access token issued to app Test App', 'activity_type' => 'CREATE', 'module' => 'OAuth2', 'user_id' => $user->id,
+        ])->count();
+
+        $first = $this->tokensFor($user);
+        $this->assertSame(1, $issued());
+
+        $second = $this->refresh($first, $first['refresh_token'])->assertOk()->json();
+        $this->refresh($first, $second['refresh_token'])->assertOk();
+        $this->assertSame(1, $issued());
+        $this->assertSame(1, ActivityLog::where('module', 'OAuth2')->count());
+    }
+
+    public function test_turning_an_access_token_into_a_jwt_writes_no_activity(): void
+    {
+        $client = $this->registerApp()['client'];
+        $token = new AccessToken((string) User::factory()->create()->id, [], new BridgeClient($client->id, $client->name, $client->redirect_uris, true));
+        $token->setIdentifier(Str::random(40));
+        $token->setExpiryDateTime(new DateTimeImmutable('+15 minutes'));
+        $token->setPrivateKey(new CryptKey(config('passport.private_key'), null, false));
+        $before = ActivityLog::count();
+
+        $this->assertNotSame('', $token->toString());
+        $token->toString();
+
+        $this->assertSame($before, ActivityLog::count());
     }
 
     public function test_refresh_token_expires_after_eight_hours(): void

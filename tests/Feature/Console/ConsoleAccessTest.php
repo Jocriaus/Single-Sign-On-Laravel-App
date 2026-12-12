@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Console;
 
+use App\Models\ActivityLog;
 use App\Models\User;
 use App\Sso\Activity;
+use Illuminate\Support\Facades\Schema;
 use Tests\Support\OAuthFlow;
 use Tests\TestCase;
 
@@ -76,6 +78,24 @@ class ConsoleAccessTest extends TestCase
             ->assertDontSee('/admin/apps', false);
 
         $this->get('/admin/apps')->assertForbidden();
+    }
+
+    public function test_recent_activity_is_listed_in_the_order_it_was_written(): void
+    {
+        $admin = User::factory()->employee()->withRole('ADMIN')->create();
+        Activity::log($admin, 'The earlier thing', Activity::UPDATE, 'Users');
+        Activity::log($admin, 'The later thing', Activity::UPDATE, 'Users');
+        // A clock set back between the two writes must not reorder them.
+        ActivityLog::where('activity', 'The later thing')->update(['created_at' => now()->subHour()]);
+
+        $this->signInToSso($admin)->get('/admin')->assertOk()->assertSeeInOrder(['The later thing', 'The earlier thing']);
+    }
+
+    public function test_the_activity_log_is_indexed_by_time(): void
+    {
+        $indexed = collect(Schema::getIndexes('activity_logs'))->contains(fn (array $index) => $index['columns'] === ['created_at']);
+
+        $this->assertTrue($indexed);
     }
 
     public function test_icto_admin_sees_the_apps_link_and_count(): void

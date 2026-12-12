@@ -6,6 +6,7 @@ use App\Models\Client;
 use App\Models\SignIn;
 use App\Models\User;
 use App\Sso\Accounts\UserClaims;
+use App\Sso\Activity;
 use App\Sso\Apps\AppAccess;
 use DateTimeImmutable;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -81,6 +82,12 @@ class AccessTokenRepository extends PassportAccessTokenRepository
         if ($resolved !== null) {
             Passport::token()->newQuery()->whereKey($accessTokenEntity->getIdentifier())
                 ->update(['sign_in_id' => $resolved['signIn']->getKey()]);
+        }
+
+        // A new sign-in to an app. Its refreshes (one every 15 minutes for each person in each app) are not logged.
+        if (! ($resolved['refresh'] ?? false)) {
+            $userId = $accessTokenEntity->getUserIdentifier();
+            Activity::log($userId === null ? null : User::find($userId), "Access token issued to app {$accessTokenEntity->getClient()->getName()}", Activity::CREATE, 'OAuth2');
         }
     }
 }

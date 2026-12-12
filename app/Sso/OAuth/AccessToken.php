@@ -4,7 +4,6 @@ namespace App\Sso\OAuth;
 
 use App\Models\User;
 use App\Sso\Accounts\UserClaims;
-use App\Sso\Activity;
 use DateTimeImmutable;
 use Laravel\Passport\Bridge\AccessToken as PassportAccessToken;
 use Lcobucci\JWT\Token;
@@ -44,8 +43,6 @@ class AccessToken extends PassportAccessToken
                 ->withClaim('user_type', UserClaims::userType($user))
                 ->withClaim('preferred_username', $user->username);
         }
-
-        Activity::log($user, "Access token issued to app {$this->getClient()->getName()}", Activity::CREATE, 'OAuth2');
 
         return $builder->getToken($this->jwtConfiguration->signer(), $this->jwtConfiguration->signingKey());
     }
