@@ -83,7 +83,8 @@ its type becomes the sign-in name, unless the administrator types another. Admin
 built-in `admin`, always have a typed sign-in name. Sign-in names are compared without regard to letter case
 and surrounding spaces.
 
-Five wrong passwords in a row lock an account for 15 minutes. An administrator who resets a password gets a
+Five wrong passwords in a row lock an account's sign-in at the login form for 15 minutes (apps it is already
+signed in to are not affected). An administrator who resets a password gets a
 14-character temporary password, shown once, which the person must change at their next sign-in.
 
 | Role | Given by | In the SSO |
@@ -151,8 +152,10 @@ What an app gets, for an app not using a kit:
 - Lifetimes: access token and ID token 15 minutes; refresh token 8 hours, replaced at every use; one app
   sign-in ends 8 hours after it started however often it is refreshed; authorization code 10 minutes. The SSO
   session ends after 120 minutes without activity.
-- Roles and account state are read from the database every time a token is issued. A disabled or locked
-  account, or one that must change its password, gets no tokens.
+- Roles and account state are read from the database every time a token is issued. A disabled account, or one
+  that must change its password, gets no tokens. A lock only stops the password being typed at the login form:
+  apps the person is already signed in to keep working, so a stranger who types five wrong passwords for
+  someone's number cannot sign them out of their apps.
 
 **Who can sign in.** People without an allowed role see "You don't have access to (app name)" at the SSO
 (HTTP 403) and never reach the app. The rule is checked again at every token refresh.

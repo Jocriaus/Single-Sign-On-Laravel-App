@@ -90,12 +90,14 @@ class UserClaims
         return $claims;
     }
 
-    /** Why the user may not be given tokens, or null when they may. */
+    /**
+     * Why the user may not be given tokens, or null when they may. A lock is not a reason: it limits typing the
+     * password at the login form only, so a stranger's wrong guesses do not sign the person out of their apps.
+     */
     public static function inactiveReason(User $user): ?string
     {
         return match (true) {
             ! $user->status_flag => 'This account is disabled.',
-            Lockout::isLocked($user) => 'This account is locked.',
             (bool) $user->must_change_password => 'The user must change their password before signing in to apps.',
             default => null,
         };

@@ -406,10 +406,11 @@ class SsoLoginFlowTest extends TestCase
         ], UserClaims::profile($user));
         $this->assertNull(UserClaims::inactiveReason($user));
 
+        // A lock limits typing the password, nothing else.
+        $user->forceFill(['account_locked' => true, 'locked_until' => now()->addMinutes(5)])->save();
+        $this->assertNull(UserClaims::inactiveReason($user));
         $user->forceFill(['must_change_password' => true])->save();
         $this->assertSame('The user must change their password before signing in to apps.', UserClaims::inactiveReason($user));
-        $user->forceFill(['account_locked' => true, 'locked_until' => now()->addMinutes(5)])->save();
-        $this->assertSame('This account is locked.', UserClaims::inactiveReason($user));
         $user->forceFill(['status_flag' => false])->save();
         $this->assertSame('This account is disabled.', UserClaims::inactiveReason($user));
     }

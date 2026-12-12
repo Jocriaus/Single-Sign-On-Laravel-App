@@ -98,13 +98,25 @@ class TokenPolicyTest extends TestCase
         $this->assertRefused($this->refresh($first, $first['refresh_token']), 'This account is disabled.');
     }
 
-    public function test_locked_user_cannot_refresh(): void
+    public function test_a_lock_limits_password_entry_only_and_leaves_the_apps_signed_in(): void
     {
         $user = User::factory()->create();
         $first = $this->tokensFor($user);
-        $user->forceFill(['account_locked' => true, 'locked_until' => now()->addMinutes(15)])->save();
+        // Sign-in names are student and employee numbers: anyone can type five wrong passwords for one.
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/login', ['username' => $user->username, 'password' => 'a-wrong-guess']);
+        }
+        $this->assertTrue($user->fresh()->account_locked);
 
-        $this->assertRefused($this->refresh($first, $first['refresh_token']), 'This account is locked.');
+        $this->post('/login', ['username' => $user->username, 'password' => 'correct-horse-battery'])->assertRedirect('/login');
+        $this->get('/login')->assertSee('Too many failed attempts. Try again after 15 minutes.');
+        $this->assertGuest();
+
+        $second = $this->refresh($first, $first['refresh_token'])->assertOk()->json();
+        $this->getJson('/userinfo', ['Authorization' => 'Bearer '.$second['access_token']])->assertOk();
+        $this->getJson('/api/v1/user/me', ['Authorization' => 'Bearer '.$second['access_token']])->assertOk();
     }
 
     public function test_user_who_must_change_password_cannot_refresh(): void
