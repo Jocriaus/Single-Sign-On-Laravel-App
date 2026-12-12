@@ -238,8 +238,10 @@ directly with `Authorization: Bearer`.
   the API limit `/api` answers 429 in its envelope (`TOO_MANY_REQUESTS`) and `/userinfo` with
   `{"error":"too_many_requests"}`, both with `Retry-After`. Successful sign-ins count too, and everyone behind
   one shared address (a campus NAT) shares one limit; raise the settings if that is a problem (see
-  [Known limits](#known-limits)). Changing a password is limited to 10 attempts a minute per account. The
-  account lockout (5 wrong passwords, 15 minutes) is separate.
+  [Known limits](#known-limits)). Set the three in `.env` (they are listed, with their defaults, in
+  `.env.example`), then run `php artisan optimize` again. `php artisan sso:check` prints a note while the
+  sign-in limit is still the default 30. Changing a password is limited to 10 attempts a minute per account.
+  The account lockout (5 wrong passwords, 15 minutes) is separate.
 - **Logs:** one file a day, `storage/logs/laravel-YYYY-MM-DD.log`, kept 14 days (`LOG_STACK=daily`), including
   a warning for every single-logout notice an app did not accept. A rejected access token is not logged (the
   caller gets its 401).

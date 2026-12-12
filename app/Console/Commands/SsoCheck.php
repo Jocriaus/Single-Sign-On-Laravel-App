@@ -46,6 +46,9 @@ class SsoCheck extends Command
         if (trim((string) config('sso.trusted_proxies')) === '') {
             $this->line('Note: SSO_TRUSTED_PROXIES is not set. If this server is behind a reverse proxy, set it, or every visitor will share one rate limit.');
         }
+        if ((int) config('sso.rate_limit.login_per_minute') === 30) {
+            $this->line('Note: SSO_RATE_LIMIT_LOGIN is 30 sign-in attempts per minute per network address. Raise it if many people share one public address, such as a campus network.');
+        }
 
         if ($problems === [] && $production) {
             $this->info('Production settings look safe.');

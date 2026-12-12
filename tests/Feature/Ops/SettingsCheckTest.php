@@ -136,6 +136,19 @@ class SettingsCheckTest extends TestCase
         $this->artisan('sso:check')->expectsOutput($note)->expectsOutput('Production settings look safe.')->assertExitCode(0);
     }
 
+    public function test_production_notes_the_default_sign_in_limit_without_failing(): void
+    {
+        $this->app['env'] = 'production';
+        config(['sso.issuer' => 'https://sso.bulsu.edu.ph', 'app.debug' => false, 'session.secure' => true, 'sso.trusted_proxies' => '10.0.0.1']);
+        $note = 'Note: SSO_RATE_LIMIT_LOGIN is 30 sign-in attempts per minute per network address. Raise it if many people share one public address, such as a campus network.';
+
+        config(['sso.rate_limit.login_per_minute' => 30]);
+        $this->artisan('sso:check')->expectsOutput($note)->expectsOutput('Production settings look safe.')->assertExitCode(0);
+
+        config(['sso.rate_limit.login_per_minute' => 300]);
+        $this->artisan('sso:check')->doesntExpectOutputToContain('SSO_RATE_LIMIT_LOGIN')->assertExitCode(0);
+    }
+
     public function test_no_note_when_proxies_are_trusted(): void
     {
         $this->app['env'] = 'production';

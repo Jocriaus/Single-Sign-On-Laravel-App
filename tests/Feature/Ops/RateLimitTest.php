@@ -35,6 +35,15 @@ class RateLimitTest extends TestCase
         $this->assertLessThanOrEqual(60, $retry);
     }
 
+    public function test_the_sign_in_limit_follows_its_setting(): void
+    {
+        config(['sso.rate_limit.login_per_minute' => 2]);
+
+        $this->assertNotSame(429, $this->attempt()->getStatusCode());
+        $this->assertNotSame(429, $this->attempt()->getStatusCode());
+        $this->assertSame(self::TEXT, $this->attempt()->assertStatus(429)->getContent());
+    }
+
     public function test_another_address_is_not_affected(): void
     {
         for ($i = 0; $i < 31; $i++) {
