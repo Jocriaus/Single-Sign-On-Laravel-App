@@ -3,6 +3,7 @@
 namespace Tests\Feature\Ops;
 
 use App\Console\Commands\SsoCheck;
+use App\Models\User;
 use Tests\TestCase;
 
 class SettingsCheckTest extends TestCase
@@ -60,6 +61,52 @@ class SettingsCheckTest extends TestCase
         config(['sso.issuer' => 'http://localhost:8000', 'app.debug' => true]);
 
         $this->artisan('sso:check')->expectsOutput('Not production: nothing to check.')->assertExitCode(0);
+    }
+
+    public function test_outside_production_a_local_issuer_is_not_checked(): void
+    {
+        $this->seed();   // the built-in admin, with its published password: not checked on a developer's machine
+        foreach (['http://127.0.0.1:8000', 'http://host.docker.internal:8000', 'https://LOCALHOST'] as $issuer) {
+            config(['sso.issuer' => $issuer, 'app.debug' => true]);
+
+            $this->artisan('sso:check')->expectsOutput('Not production: nothing to check.')->assertExitCode(0);
+        }
+    }
+
+    public function test_outside_production_a_reachable_issuer_fails_and_lists_the_problems(): void
+    {
+        config(['sso.issuer' => 'http://sso.bulsu.edu.ph', 'app.debug' => true, 'session.secure' => false]);
+
+        $this->artisan('sso:check')
+            ->expectsOutput('APP_ENV must be production on a server other people can reach (is testing).')
+            ->expectsOutput('SSO_ISSUER must be the public https:// address of this server (is http://sso.bulsu.edu.ph).')
+            ->expectsOutput('SESSION_SECURE_COOKIE must be true so the SSO session cookie is only sent over HTTPS.')
+            ->expectsOutput('APP_DEBUG must be false in production.')
+            ->doesntExpectOutput('Not production: nothing to check.')
+            ->assertExitCode(1);
+    }
+
+    public function test_outside_production_a_reachable_issuer_fails_even_when_everything_else_is_safe(): void
+    {
+        config(['sso.issuer' => 'https://sso.bulsu.edu.ph', 'app.debug' => false, 'session.secure' => true, 'sso.trusted_proxies' => '10.0.0.1']);
+
+        $this->artisan('sso:check')
+            ->expectsOutput('APP_ENV must be production on a server other people can reach (is testing).')
+            ->doesntExpectOutput('Production settings look safe.')
+            ->assertExitCode(1);
+    }
+
+    public function test_the_built_in_admin_with_its_published_password_fails_the_check(): void
+    {
+        $this->seed();
+        $this->app['env'] = 'production';
+        config(['sso.issuer' => 'https://sso.bulsu.edu.ph', 'app.debug' => false, 'session.secure' => true, 'sso.trusted_proxies' => '10.0.0.1']);
+        $message = 'The built-in admin account still has its published default password. Sign in as admin and choose a new one.';
+
+        $this->artisan('sso:check')->expectsOutput($message)->doesntExpectOutput('Production settings look safe.')->assertExitCode(1);
+
+        User::findByUsername('admin')->forceFill(['password' => 'a-password-of-its-own', 'must_change_password' => false])->save();
+        $this->artisan('sso:check')->doesntExpectOutput($message)->expectsOutput('Production settings look safe.')->assertExitCode(0);
     }
 
     public function test_the_command_prints_problems_and_exits_1_in_production(): void

@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Models\User;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Hash;
 
 class SsoCheck extends Command
 {
@@ -10,26 +12,42 @@ class SsoCheck extends Command
 
     protected $description = 'Check the settings that must be safe in production (run it when deploying)';
 
+    /** Issuer hosts of a developer's own machine (host.docker.internal: the conformance suite's address for it). */
+    private const LOCAL_HOSTS = ['localhost', '127.0.0.1', 'host.docker.internal'];
+
+    /** The password database/seeders/SsoSeeder.php gives the built-in admin, published in the README. */
+    private const SEEDED_ADMIN_PASSWORD = 'password123';
+
     public function handle(): int
     {
-        if (! app()->environment('production')) {
-            $this->line('Not production: nothing to check.');
+        $issuer = (string) config('sso.issuer');
+        $production = app()->environment('production');
 
-            return self::SUCCESS;
+        // A copied .env.example keeps APP_ENV=local: on a server others can reach that must fail, not pass.
+        if (! $production) {
+            if (in_array(strtolower((string) parse_url($issuer, PHP_URL_HOST)), self::LOCAL_HOSTS, true)) {
+                $this->line('Not production: nothing to check.');
+
+                return self::SUCCESS;
+            }
+            $this->error('APP_ENV must be production on a server other people can reach (is '.app()->environment().').');
         }
 
         $problems = self::problems(
-            (string) config('sso.issuer'),
+            $issuer,
             (bool) config('session.secure'),
             (bool) config('app.debug'),
             (string) config('sso.admin_client_secret'),
         );
+        if (($admin = User::findByUsername('admin')) !== null && Hash::check(self::SEEDED_ADMIN_PASSWORD, $admin->password)) {
+            $problems[] = 'The built-in admin account still has its published default password. Sign in as admin and choose a new one.';
+        }
 
         if (trim((string) config('sso.trusted_proxies')) === '') {
             $this->line('Note: SSO_TRUSTED_PROXIES is not set. If this server is behind a reverse proxy, set it, or every visitor will share one rate limit.');
         }
 
-        if ($problems === []) {
+        if ($problems === [] && $production) {
             $this->info('Production settings look safe.');
 
             return self::SUCCESS;
