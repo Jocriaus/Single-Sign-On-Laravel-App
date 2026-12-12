@@ -147,7 +147,7 @@ the same on all three.)*
   tokens on refresh, the 8-hour cap and single logout possible, since Passport links none of them.
 - **Token issue.** Our `AccessTokenRepository` (bound over Passport's) runs every time an access token is
   issued, after the library has checked the client, code and PKCE. It finds the sign-in, then refuses with
-  `invalid_grant` if the user is gone, disabled, locked or must change password, if the sign-in is older than
+  `invalid_grant` if the user is gone, disabled or must change password, if the sign-in is older than
   8 hours, or if the app's access rule no longer admits the user.
 - **Claims.** A custom access-token entity writes the claims in section 1. A custom response type adds
   `id_token` when `openid` was granted.
@@ -255,6 +255,27 @@ A plan passes when no module is FAILED or INTERRUPTED; WARNING, REVIEW and SKIPP
 the Foundation's hosted suite, so the server has to be deployed at a public HTTPS address first, and the fee is
 USD 700 for members or USD 3,500 for non-members per deployment. Running the suite is free. The owner decides
 about submitting after deployment.
+
+### 8. Decisions made after the whole-branch review (2026-12-12)
+
+- **A lock limits password entry only.** An account locked by wrong guesses is refused at the login form, but
+  token issue, `/userinfo` and the API ignore the lock. Sign-in names are student and employee numbers, which
+  are not secret, so under the earlier rule a stranger could sign anyone out of every app with five wrong
+  guesses. *(Builder's call; it departs from the Spring Boot server. The owner has been told.)*
+- **Sign-out through an app works without an SSO session.** A verified ID token is enough to end the app
+  sign-ins of that person and session, because the SSO session (2 hours idle) is shorter than an app sign-in
+  (8 hours).
+- **A password reset or change ends the account's other sessions and app sign-ins.** Each session carries a
+  stamp derived from the password hash; a session whose stamp no longer matches is ended. A reset also clears
+  a lock.
+- **No role is added while a temporary password is outstanding.**
+- **The API and `/userinfo` are rate limited** (`SSO_RATE_LIMIT_API`, 600 per address per minute). Calls refused
+  by the limit and browsers' CORS preflight checks are not written to the audit trail.
+- **Personal details are masked in the stored audit copies** *(owner's decision)*: names, emails, sign-in and
+  ID numbers. The row still records who called what, when, from where and with what result.
+- **The activity log records a sign-in to an app once**, at the code exchange, not at every refresh.
+- **`sso:check` fails** on a reachable server that is not in production mode, and while the built-in `admin`
+  account still has its published default password.
 
 ## Differences from the source, on purpose
 
