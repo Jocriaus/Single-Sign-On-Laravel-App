@@ -2,12 +2,16 @@
 
 namespace Tests\Feature\Ops;
 
+use App\Models\User;
 use App\Sso\TrustedProxies;
 use Illuminate\Http\Middleware\TrustProxies;
+use Tests\Support\OAuthFlow;
 use Tests\TestCase;
 
 class RateLimitTest extends TestCase
 {
+    use OAuthFlow;
+
     private const TEXT = 'Too many attempts from your network. Wait a minute and try again.';
 
     private function attempt(?string $ip = null)
@@ -102,6 +106,35 @@ class RateLimitTest extends TestCase
             ->assertStatus(429)->assertExactJson(['error' => 'too_many_requests']);
         $this->assertGreaterThanOrEqual(1, (int) $response->headers->get('Retry-After'));
         $this->assertNull($response->headers->get('Set-Cookie'));
+    }
+
+    private function changePassword()
+    {
+        return $this->post('/change-password', [
+            'current_password' => 'a-wrong-guess',
+            'new_password' => 'a-brand-new-passphrase',
+            'new_password_confirmation' => 'a-brand-new-passphrase',
+        ]);
+    }
+
+    public function test_the_11th_password_change_in_a_minute_by_one_account_is_refused(): void
+    {
+        $user = User::factory()->create();
+        $this->signInToSso($user);
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->changePassword()->assertRedirect('/change-password');
+        }
+        $response = $this->changePassword()->assertStatus(429);
+        $this->assertSame(self::TEXT, $response->getContent());
+        $this->assertStringContainsString('text/plain', $response->headers->get('Content-Type'));
+        $this->assertNotNull($response->headers->get('Retry-After'));
+        // Per account, wherever the guesses come from; the form itself still opens.
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->changePassword()->assertStatus(429);
+        $this->get('/change-password')->assertOk();
+
+        $this->signInToSso(User::factory()->create());
+        $this->changePassword()->assertRedirect('/change-password');
     }
 
     public function test_the_api_limit_defaults_to_600_a_minute(): void

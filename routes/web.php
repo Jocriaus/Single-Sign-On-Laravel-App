@@ -27,7 +27,7 @@ Route::match(['get', 'post'], '/connect/logout', EndSessionController::class);
 
 Route::middleware('auth')->group(function () {
     Route::get('/change-password', [PasswordChangeController::class, 'show'])->name('password.change');
-    Route::post('/change-password', [PasswordChangeController::class, 'update'])->name('password.update');
+    Route::post('/change-password', [PasswordChangeController::class, 'update'])->middleware('throttle:sso-password-change')->name('password.update');
 });
 
 // Not behind `auth` or the session checks: a silent sign-in (prompt=none) must get its error at the app, not a

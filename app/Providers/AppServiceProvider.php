@@ -19,6 +19,7 @@ use Dedoc\Scramble\Support\Generator\SecuritySchemes\OAuthFlow;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passport\Bridge;
@@ -64,6 +65,9 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('sso-login', fn (Request $request) => $this->perAddress($request, 'login_per_minute'));
         RateLimiter::for('sso-token', fn (Request $request) => $this->perAddress($request, 'token_per_minute'));
+        // Per account: a hijacked session must not guess the current password to make itself the owner.
+        RateLimiter::for('sso-password-change', fn (Request $request) => Limit::perMinute(10)
+            ->by('user:'.$request->user()?->getKey())->response($this->tooManyAttempts(...)));
         // Runs for every request (bootstrap/app.php), so calls without a valid token and calls to an address under
         // /api that matches no route are counted too; it limits only /api and /userinfo, in one count per address.
         RateLimiter::for('sso-api', function (Request $request) {
@@ -93,10 +97,15 @@ class AppServiceProvider extends ServiceProvider
     private function perAddress(Request $request, string $setting): Limit
     {
         return Limit::perMinute((int) config("sso.rate_limit.$setting"))->by((string) $request->ip())
-            ->response(fn (Request $request, array $headers) => response(
-                'Too many attempts from your network. Wait a minute and try again.',
-                429,
-                $headers + ['Content-Type' => 'text/plain; charset=UTF-8'],
-            ));
+            ->response($this->tooManyAttempts(...));
+    }
+
+    private function tooManyAttempts(Request $request, array $headers): Response
+    {
+        return response(
+            'Too many attempts from your network. Wait a minute and try again.',
+            429,
+            $headers + ['Content-Type' => 'text/plain; charset=UTF-8'],
+        );
     }
 }
