@@ -22,7 +22,10 @@ class AuditApi
 
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->is('api', 'api/*')) {
+        // A browser's CORS preflight check is answered by HandleCors before the rate limit and reaches no API
+        // code: recording it would let anyone fill the table without limit.
+        $preflight = $request->isMethod('OPTIONS') && $request->headers->has('Access-Control-Request-Method');
+        if (! $request->is('api', 'api/*') || $preflight) {
             return $next($request);
         }
 

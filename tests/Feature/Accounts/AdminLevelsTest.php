@@ -108,6 +108,19 @@ class AdminLevelsTest extends TestCase
         $this->assertTrue($student->fresh()->must_change_password);
     }
 
+    public function test_a_password_reset_also_ends_a_lock(): void
+    {
+        $student = User::factory()->student()->create(['account_locked' => true, 'failed_attempts' => 5, 'locked_until' => now()->addMinutes(10)]);
+
+        $temporary = $this->accounts->resetPassword($this->admin(), $student);
+
+        $this->assertFalse($student->fresh()->account_locked);
+        $this->assertSame(0, $student->fresh()->failed_attempts);
+        $this->post('/login', ['username' => $student->username, 'password' => $temporary])->assertRedirect('/');
+        $this->assertAuthenticatedAs($student->fresh());
+        $this->get('/')->assertRedirect('/change-password');
+    }
+
     public function test_admin_cannot_act_on_an_account_with_an_assigned_role(): void
     {
         $admin = $this->admin();

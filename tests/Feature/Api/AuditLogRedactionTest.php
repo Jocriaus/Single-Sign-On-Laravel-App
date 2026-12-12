@@ -155,6 +155,21 @@ class AuditLogRedactionTest extends TestCase
         $this->assertStringContainsString('"redirectUris":["https://k.test/cb"]', ApiAuditLog::orderByDesc('id')->first()->request_body);
     }
 
+    public function test_cors_preflight_checks_are_not_recorded(): void
+    {
+        config(['sso.rate_limit.api_per_minute' => 3]);
+        $preflight = ['HTTP_ORIGIN' => 'https://elsewhere.test', 'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST'];
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->call('OPTIONS', '/api/v1/admin/user', [], [], [], $preflight)->assertNoContent();
+        }
+        $this->assertSame(0, ApiAuditLog::count());
+
+        // An ordinary OPTIONS call is a call like any other.
+        $this->call('OPTIONS', '/api/v1/user/me');
+        $this->assertSame(1, ApiAuditLog::where(['endpoint' => '/api/v1/user/me', 'http_method' => 'OPTIONS'])->count());
+    }
+
     public function test_calls_refused_by_the_rate_limit_are_not_recorded(): void
     {
         config(['sso.rate_limit.api_per_minute' => 3]);

@@ -471,6 +471,18 @@ class BackChannelLogoutTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_a_session_without_a_password_stamp_ends(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->withSession([
+            'sso.sid' => Str::random(43), 'sso.user_id' => $user->id, 'sso.username' => $user->username, 'sso.auth_time' => time(),
+        ]);
+
+        $this->get('/')->assertRedirect('/login');
+        $this->assertGuest();
+        $this->assertNull(session('sso.sid'));
+    }
+
     public function test_a_session_signed_in_as_another_user_id_ends(): void
     {
         $user = User::factory()->create();

@@ -165,16 +165,17 @@ What an app gets, for an app not using a kit:
 tells every app opened from that browser (OpenID Connect back-channel logout, for apps that registered a
 single-logout address). This also works after the SSO session has expired (it ends after 120 minutes without a
 visit to the SSO, and using an app is not a visit): the app's sign-out request names the SSO session the app
-was signed in from, and every app signed in from that session is signed out. The same person in another
-browser stays signed in. Changing someone's sign-in number or disabling their account signs them out of every
-app in every browser.
+was signed in from, and every app signed in from that session is signed out. This relies on the app sending
+the ID token it received (`id_token_hint`) with its sign-out request, as both starter kits do. The same person
+in another browser stays signed in. Changing someone's sign-in number or disabling their account signs them out
+of every app in every browser.
 
 **Password resets and changes sign out the other sessions.** When an administrator resets someone's password,
 that person is signed out of every app at once, and each of their SSO sessions ends at its next request, so
 whoever was using the account must type the new password. When people change their own password, the browser
-they changed it in stays signed in, with its apps; their other SSO sessions end at their next request and the
-apps signed in from those sessions are signed out at once. Requiring a password change ("Require password
-change") signs nobody out.
+they changed it in stays signed in to the SSO and keeps the apps opened in its current SSO session; their other
+SSO sessions end at their next request, and apps opened from other browsers or from an earlier SSO session are
+signed out at once. Requiring a password change ("Require password change") signs nobody out.
 
 **Sign-out requests from an app are checked.** A sign-out request (`/connect/logout`) with a forged or altered
 `id_token_hint`, or with a return address that is not registered, shows an error page and leaves the person
@@ -193,12 +194,12 @@ A JSON API under `/api/v1`, called with an access token from this server (`Autho
 The admin paths also need the `sso.admin` scope on the token, so a token from an ordinary app cannot
 administer the SSO. Roles are read from the database on every call: a removed role stops working at once.
 Answers use the envelope `success`, `message`, `data`, `timestamp`, `status`, `errorCode`, `error`. Every call
-to `/api`, except calls refused by the rate limit, is recorded in `api_audit_logs`: who called (the user and the app), what was called, when, from where
-(the client address and browser) and with what result (status, error code, message). In the request and
-response bodies kept with it, secrets (passwords, client secrets, tokens) and personal details (names, emails,
-sign-in and ID numbers, and activity texts that name an account) are masked; ids, roles, account types and
-states, and app details stay readable. A call refused before anything was done (401, 404) keeps no request
-body.
+to `/api`, except calls refused by the rate limit and browsers' CORS preflight checks, is recorded in
+`api_audit_logs`: who called (the user and the app), what was called, when, from where (the client address and
+browser) and with what result (status, error code, message). In the request and response bodies kept with it,
+secrets (passwords, client secrets, tokens) and personal details (names, emails, sign-in and ID numbers, and
+activity texts that name an account) are masked; ids, roles, account types and states, and app details stay
+readable. A call refused before anything was done (401, 404) keeps no request body.
 
 **Documentation.** The API is described at `/docs/api` (the OpenAPI document is at `/docs/api.json`). Both are
 only for someone signed in to the SSO as an `ICTO_ADMIN` or `ADMIN`. The viewer (Scalar) loads from
@@ -294,6 +295,11 @@ directly with `Authorization: Bearer`.
 - **Plain `http` redirect addresses are accepted** for any host. Use them only for local development: in
   production an app's redirect and sign-out addresses should be `https`, or the authorization code travels
   unencrypted.
+- **The audit trail masks personal details by field name.** A person's number that a caller puts in an
+  address (for example a mistyped `/api/v1/admin/user/<number>`) or in a field the API does not know is stored
+  as sent.
+- **`php artisan sso:check` needs the database** to be reachable and migrated (it checks the built-in `admin`
+  account).
 - **Signing in from the API documentation page** has not been tested in a browser (see
   [The admin API](#the-admin-api)).
 - **PostgreSQL is not supported.** Development uses MariaDB and the tests use SQLite; MySQL should behave the same as MariaDB but has not been run.

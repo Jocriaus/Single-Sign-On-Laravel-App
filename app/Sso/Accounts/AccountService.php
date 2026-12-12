@@ -87,6 +87,8 @@ class AccountService
             $user->password = $temporaryPassword;
             $user->must_change_password = true;
             $user->save();
+            // The person can sign in with the temporary password at once, even after locking themselves out.
+            Lockout::clear($user);
             // The account may be in someone else's hands: its app sign-ins end now, and its SSO sessions at their
             // next request (EnsureSessionOwner compares the password). Only after the save succeeded.
             $this->logout->signOutEverywhere($user);
