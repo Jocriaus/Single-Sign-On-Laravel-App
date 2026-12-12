@@ -99,6 +99,21 @@ class AppAccessTest extends TestCase
             ->assertJson(['error' => 'invalid_grant', 'hint' => 'This account does not have access to this app.']);
     }
 
+    public function test_rule_tightened_between_authorize_and_exchange_refuses_the_code(): void
+    {
+        $app = $this->registerApp();
+        $this->signInToSso($this->student());
+        $verifier = Str::random(64);
+        $code = $this->codeFrom($this->authorize($app['client'], ['code_challenge' => $this->challenge($verifier)]));
+
+        $app['client']->forceFill(['allowed_roles' => ['EMPLOYEE']])->save();
+
+        $this->exchange($app['client'], $app['secret'], $code, $verifier)
+            ->assertStatus(400)
+            ->assertJson(['error' => 'invalid_grant', 'hint' => 'This account does not have access to this app.']);
+        $this->assertSame(0, DB::table('oauth_access_tokens')->count());
+    }
+
     public function test_role_removed_after_sign_in_fails_the_next_refresh(): void
     {
         $app = $this->registerApp(['allowed_roles' => 'STUDENT, EMPLOYEE']);

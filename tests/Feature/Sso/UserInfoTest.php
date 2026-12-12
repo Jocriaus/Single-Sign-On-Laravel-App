@@ -79,6 +79,18 @@ class UserInfoTest extends TestCase
         $this->getJson('/userinfo', $this->bearer($tokens['access_token']))->assertStatus(401);
     }
 
+    public function test_userinfo_and_the_api_refuse_an_account_that_must_change_its_password(): void
+    {
+        $user = User::factory()->create();
+        $tokens = $this->tokensFor($user);
+        $user->forceFill(['must_change_password' => true])->save();
+
+        $this->getJson('/userinfo', $this->bearer($tokens['access_token']))
+            ->assertStatus(401)->assertHeader('WWW-Authenticate', 'Bearer')->assertExactJson(['error' => 'invalid_token']);
+        $this->getJson('/api/v1/user/me', $this->bearer($tokens['access_token']))
+            ->assertStatus(401)->assertJson(['errorCode' => 'UNAUTHORIZED']);
+    }
+
     public function test_userinfo_refuses_a_user_who_became_disabled(): void
     {
         $user = User::factory()->create();

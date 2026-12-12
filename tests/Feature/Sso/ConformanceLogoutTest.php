@@ -149,6 +149,17 @@ class ConformanceLogoutTest extends TestCase
         $this->assertRefused($this->logout(['id_token_hint' => $tokens['id_token'], 'post_logout_redirect_uri' => 'https://evil.test/', 'state' => 'x']));
     }
 
+    public function test_an_address_registered_only_by_another_app_is_refused(): void
+    {
+        [, , $tokens] = $this->signedIn();
+        $this->registerApp(['name' => 'Other', 'post_logout_redirect_uris' => 'https://other.test/signed-out']);
+
+        $response = $this->logout(['id_token_hint' => $tokens['id_token'], 'post_logout_redirect_uri' => 'https://other.test/signed-out']);
+
+        $this->assertNull($response->headers->get('Location'));
+        $this->assertRefused($response);
+    }
+
     public function test_a_registered_address_with_a_query_added_is_refused(): void
     {
         [, , $tokens] = $this->signedIn();
