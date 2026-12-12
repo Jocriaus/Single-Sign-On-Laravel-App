@@ -32,8 +32,9 @@ instead (see [the plans still to run](#plans-still-to-run-they-need-https)).
   client registration `static_client`. Configuration: [`conformance/basic-config.json`](conformance/basic-config.json).
 - **Server:** this repository at commit `87bafba` on branch `feature/laravel-sso-server`, under
   `php artisan serve` with the issuer `http://host.docker.internal:8000`, MariaDB 10.4.
-- **Outcome:** of the 35 modules in the plan, **21 PASSED, 6 WARNING, 4 REVIEW, 4 SKIPPED, 0 FAILED**. No
-  change to the server was needed. Three further modules of the Basic profile exist only for servers that offer
+- **Outcome:** of the 35 modules in the plan, **21 PASSED, 6 WARNING, 4 REVIEW, 4 SKIPPED, 0 FAILED**. The
+  four REVIEW results have their screenshots uploaded but have not been reviewed by a person, so they are not
+  passes. No change to the server was needed. Three further modules of the Basic profile exist only for servers that offer
   dynamic client registration, which this server does not; the suite leaves them out of a `static_client` plan,
   so they were not run.
 

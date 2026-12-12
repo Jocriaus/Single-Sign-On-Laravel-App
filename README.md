@@ -113,7 +113,8 @@ password of, require a new password from, disable and enable people whose only r
 - create an Admin-type account: only ICTO admins create admin-type accounts.
 
 Nobody can disable their own account or remove their own `ICTO_ADMIN` role, and at least one active ICTO admin
-must always remain.
+must always remain. An account still on a temporary password cannot be given a role until the person has signed
+in and chosen their own password (whoever set the temporary password still knows it).
 
 ## Connecting an app
 
@@ -162,8 +163,18 @@ What an app gets, for an app not using a kit:
 
 **Single logout.** Signing out of any app, or on the SSO home page, ends the SSO session in that browser and
 tells every app opened from that browser (OpenID Connect back-channel logout, for apps that registered a
-single-logout address). The same person in another browser stays signed in. Changing someone's sign-in number
-or disabling their account signs them out of every app in every browser.
+single-logout address). This also works after the SSO session has expired (it ends after 120 minutes without a
+visit to the SSO, and using an app is not a visit): the app's sign-out request names the SSO session the app
+was signed in from, and every app signed in from that session is signed out. The same person in another
+browser stays signed in. Changing someone's sign-in number or disabling their account signs them out of every
+app in every browser.
+
+**Password resets and changes sign out the other sessions.** When an administrator resets someone's password,
+that person is signed out of every app at once, and each of their SSO sessions ends at its next request, so
+whoever was using the account must type the new password. When people change their own password, the browser
+they changed it in stays signed in, with its apps; their other SSO sessions end at their next request and the
+apps signed in from those sessions are signed out at once. Requiring a password change ("Require password
+change") signs nobody out.
 
 **Sign-out requests from an app are checked.** A sign-out request (`/connect/logout`) with a forged or altered
 `id_token_hint`, or with a return address that is not registered, shows an error page and leaves the person
@@ -207,7 +218,8 @@ directly with `Authorization: Bearer`.
 - **Nightly cleanup:** `php artisan sso:cleanup` deletes expired authorization codes, expired access and
   refresh tokens, app sign-ins older than 8 hours that have no code or token left, and API audit rows older
   than `SSO_API_AUDIT_RETENTION_DAYS` (365 by default; 0 keeps them forever). The activity log (sign-ins,
-  failures, lockouts, tokens issued, admin actions, refused app access) is never deleted. The scheduler runs
+  failures, lockouts, sign-ins to apps (not their refreshes), admin actions, refused app access) is never
+  deleted. The scheduler runs
   the cleanup daily at 02:30; for that, add this cron line on the server:
 
   ```
@@ -215,13 +227,18 @@ directly with `Authorization: Bearer`.
   ```
 
   (On Windows, a Task Scheduler task that runs `php artisan schedule:run` every minute does the same.)
-- **Rate limits,** per client address per minute: `POST /login` 30 (`SSO_RATE_LIMIT_LOGIN`) and
-  `POST /oauth2/token` 600 (`SSO_RATE_LIMIT_TOKEN`). Above that the server answers 429 with `Retry-After`
-  and "Too many attempts from your network. Wait a minute and try again." Successful sign-ins count too, and
-  everyone behind one shared address (a campus NAT) shares one limit; raise the settings if that is a problem.
-  The account lockout (5 wrong passwords, 15 minutes) is separate.
-- **Logs:** `storage/logs/laravel.log`, including a warning for every single-logout notice an app did not
-  accept.
+- **Rate limits,** per client address per minute: `POST /login` 30 (`SSO_RATE_LIMIT_LOGIN`),
+  `POST /oauth2/token` 600 (`SSO_RATE_LIMIT_TOKEN`), and every call to `/api` and `/userinfo` together 600
+  (`SSO_RATE_LIMIT_API`; calls without a valid token count too). Above the login and token limits the server
+  answers 429 with `Retry-After` and "Too many attempts from your network. Wait a minute and try again."; above
+  the API limit `/api` answers 429 in its envelope (`TOO_MANY_REQUESTS`) and `/userinfo` with
+  `{"error":"too_many_requests"}`, both with `Retry-After`. Successful sign-ins count too, and everyone behind
+  one shared address (a campus NAT) shares one limit; raise the settings if that is a problem (see
+  [Known limits](#known-limits)). Changing a password is limited to 10 attempts a minute per account. The
+  account lockout (5 wrong passwords, 15 minutes) is separate.
+- **Logs:** one file a day, `storage/logs/laravel-YYYY-MM-DD.log`, kept 14 days (`LOG_STACK=daily`), including
+  a warning for every single-logout notice an app did not accept. A rejected access token is not logged (the
+  caller gets its 401).
 
 ## Production checklist
 
@@ -246,7 +263,9 @@ directly with `Authorization: Bearer`.
 - Use a dedicated database account with a password, not `root` with none.
 - Sign in as `admin` and change its password before the server is reachable by others.
 - `php artisan sso:check` must print "Production settings look safe." Otherwise it lists each unsafe setting
-  and exits with an error; run it in the deploy script.
+  and exits with an error; run it in the deploy script. It also fails while the built-in `admin` account still
+  has its published password `password123`, and when `APP_ENV` is not `production` on a server whose
+  `SSO_ISSUER` is not `localhost`, `127.0.0.1` or `host.docker.internal`.
 - `php artisan optimize` to cache configuration and routes. Run it again after every change to `.env`.
 - The cron line above, for the nightly cleanup.
 - Prefer PHP-FPM (see [Known limits](#known-limits)).
@@ -263,6 +282,12 @@ directly with `Authorization: Bearer`.
   first logout notice arrives; once it had the keys, notices worked. Real deployments serve requests in
   parallel and are not affected.
 - **Authorization codes last 10 minutes** (the Spring Boot server uses 5). Passport fixes this value.
+- **The sign-in limit is per network address.** 30 attempts per address per minute suits people signing in
+  from their own connections. When many people share one public address, for example a campus network at the
+  start of classes, raise `SSO_RATE_LIMIT_LOGIN` to suit that network before go-live.
+- **Plain `http` redirect addresses are accepted** for any host. Use them only for local development: in
+  production an app's redirect and sign-out addresses should be `https`, or the authorization code travels
+  unencrypted.
 - **Signing in from the API documentation page** has not been tested in a browser (see
   [The admin API](#the-admin-api)).
 - **PostgreSQL is not supported.** Development uses MariaDB and the tests use SQLite; MySQL should behave the same as MariaDB but has not been run.
