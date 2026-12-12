@@ -9,11 +9,14 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
-/** Writes one audit row per API call, after the answer exists, with secrets masked. */
+/**
+ * Writes one audit row per API call, after the answer exists, with secrets masked. A call refused by the rate
+ * limit (429) writes none: otherwise anyone could still fill the table, one row per refused call.
+ */
 class AuditApi
 {
-    /** Refused before anything was done (no valid token, no such address, over the rate limit): the body is not kept. */
-    private const BODY_NOT_KEPT = [401, 404, 429];
+    /** Refused before anything was done (no valid token, no such address): the body is not kept. */
+    private const BODY_NOT_KEPT = [401, 404];
 
     public function __construct(private SensitiveDataMasker $masker) {}
 
@@ -24,6 +27,9 @@ class AuditApi
         }
 
         $response = $next($request);
+        if ($response->getStatusCode() === 429) {
+            return $response;
+        }
 
         // The audit trail must never break the call it describes.
         try {

@@ -155,17 +155,19 @@ class AuditLogRedactionTest extends TestCase
         $this->assertStringContainsString('"redirectUris":["https://k.test/cb"]', ApiAuditLog::orderByDesc('id')->first()->request_body);
     }
 
-    public function test_calls_refused_by_the_rate_limit_are_recorded_without_their_request_body(): void
+    public function test_calls_refused_by_the_rate_limit_are_not_recorded(): void
     {
-        config(['sso.rate_limit.api_per_minute' => 1]);
-        $this->postJson('/api/v1/client', ['a' => 'b'])->assertStatus(401);
+        config(['sso.rate_limit.api_per_minute' => 3]);
 
+        for ($i = 1; $i <= 3; $i++) {
+            $this->postJson('/api/v1/client', ['a' => 'b'])->assertStatus(401);
+            $this->assertSame($i, ApiAuditLog::count());
+        }
         $this->postJson('/api/v1/client', ['a' => str_repeat('b', 5000)])->assertStatus(429);
+        $this->getJson('/api/v1/nothing-here')->assertStatus(429);
 
-        $row = ApiAuditLog::orderByDesc('id')->first();
-        $this->assertSame(429, $row->status_code);
-        $this->assertSame('TOO_MANY_REQUESTS', $row->error_code);
-        $this->assertNull($row->request_body);
+        $this->assertSame(3, ApiAuditLog::count());
+        $this->assertSame(0, ApiAuditLog::where('status_code', 429)->count());
     }
 
     public function test_the_masker_hides_keys_at_any_depth_and_omits_non_json(): void
