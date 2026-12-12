@@ -1,0 +1,82 @@
+# BulSU SSO server with its MariaDB database. See docs/docker.md.
+#
+#   cp .env.docker.example .env.docker        (then replace every CHANGE_ME; the file is never committed)
+#   docker compose --env-file .env.docker up -d --build
+#
+# Every docker compose command needs "--env-file .env.docker": the db service takes its three settings from
+# that file by substitution, so it never receives APP_KEY or the other SSO settings, and the SSO containers
+# never receive a database root password (there is none to set: MariaDB makes a random one nothing uses).
+name: bulsu-sso
+
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: "${DB_DATABASE:?DB_DATABASE is not set - run docker compose with --env-file .env.docker}"
+      MARIADB_USER: "${DB_USERNAME:?DB_USERNAME is not set - run docker compose with --env-file .env.docker}"
+      MARIADB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD is not set - run docker compose with --env-file .env.docker}"
+      # Root gets a random password that nothing uses, and exists only inside this container (no root@'%').
+      # Root work (backups, a root shell) goes through the unix-socket account mysql@localhost:
+      #   docker compose --env-file .env.docker exec -u mysql db mariadb
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      MARIADB_ROOT_HOST: localhost
+      MARIADB_MYSQL_LOCALHOST_USER: "1"
+      MARIADB_MYSQL_LOCALHOST_GRANTS: ALL
+    # Refuse the published placeholder, so the database is never created with it (MariaDB reads these
+    # settings only when it creates the database, on its first start).
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        case "$$MARIADB_PASSWORD" in *CHANGE_ME*)
+        echo "db: DB_PASSWORD in .env.docker is still the CHANGE_ME placeholder. Replace every CHANGE_ME value." >&2;
+        exit 1;; esac;
+        exec docker-entrypoint.sh "$$@"
+      - sh
+    command: ["mariadbd"]
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  sso:
+    build: .
+    image: bulsu-sso:latest
+    init: true
+    restart: unless-stopped
+    env_file: [".env.docker"]
+    ports:
+      # This machine only by default. SSO_BIND=0.0.0.0 only when the TLS proxy runs on another host and the
+      # port is firewalled so that only the proxy can reach it.
+      - "${SSO_BIND:-127.0.0.1}:8000:8080"
+    volumes:
+      # storage/ holds the token signing key (oauth-private.key, oauth-public.key): keep this volume.
+      - sso-storage:/var/www/html/storage
+    depends_on:
+      # Started, not healthy: the entrypoint checks the settings first, then waits for the database itself.
+      db:
+        condition: service_started
+
+  # Runs the scheduled jobs (the nightly sso:cleanup at 02:30) in place of a cron line. It reuses the image
+  # built for sso, so start the whole stack with "up -d --build", not this service alone; it needs the
+  # database but not the signing-key volume.
+  scheduler:
+    image: bulsu-sso:latest
+    init: true
+    restart: unless-stopped
+    env_file: [".env.docker"]
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      disable: true
+    depends_on:
+      sso:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  sso-storage:

@@ -71,6 +71,14 @@ no JavaScript build.
 
 Run the tests with `php artisan test`. They need no database server.
 
+## Running in Docker
+
+The repository also contains a production-style image (nginx and PHP-FPM) and a compose stack with
+MariaDB and the scheduler: copy `.env.docker.example` to `.env.docker`, replace every `CHANGE_ME`, and run
+`docker compose --env-file .env.docker up -d --build`. See [docs/docker.md](docs/docker.md) for the
+settings, where the signing key and the data live, backups, and the limits (HTTP only: put a TLS proxy in
+front).
+
 ## Accounts and roles
 
 The SSO keeps identity only: one `users` table with the sign-in name, email, name (with the middle initial as

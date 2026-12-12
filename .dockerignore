@@ -1,0 +1,34 @@
+# Never in the image: settings and secrets
+.env
+.env.*
+!.env.example
+storage/oauth-*.key
+auth.json
+
+# Built inside the image
+vendor
+node_modules
+bootstrap/cache/*.php
+
+# Local state: the image gets an empty storage/ tree (the signing key is created at first start)
+storage/*
+
+# Not needed to run the server
+.git
+.gitattributes
+.superpowers
+.phpunit.result.cache
+.phpunit.cache
+tests
+phpunit.xml
+docs
+starter-kits
+.idea
+.vscode
+.fleet
+.zed
+.editorconfig
+*.log
+Dockerfile
+compose.yaml
+.dockerignore
