@@ -59,10 +59,14 @@ class LoginController extends Controller
         }
 
         if (Lockout::isLocked($user)) {
+            Activity::log($user, 'Correct password refused: the account is locked', Activity::AUTH);
+
             return $this->back('Too many failed attempts. Try again after '.config('sso.lockout.minutes').' minutes.', $data['username']);
         }
 
         if (! $user->status_flag) {
+            Activity::log($user, 'Correct password refused: the account is disabled', Activity::AUTH);
+
             return $this->back('This account is disabled. Contact the system administrator.', $data['username']);
         }
 

@@ -3,6 +3,7 @@
 namespace App\Sso\Accounts;
 
 use App\Models\User;
+use App\Sso\Activity;
 
 class Lockout
 {
@@ -17,12 +18,17 @@ class Lockout
         $user->increment('failed_attempts');
         $user->refresh();
 
-        if ($user->failed_attempts >= config('sso.lockout.max_attempts')) {
+        $locks = $user->failed_attempts >= config('sso.lockout.max_attempts');
+        if ($locks) {
             $user->account_locked = true;
             $user->locked_until = now()->addMinutes(config('sso.lockout.minutes'));
         }
 
         $user->save();
+        // Called only while the account is not locked, so this is the start of a lock.
+        if ($locks) {
+            Activity::log($user, 'Account locked after '.config('sso.lockout.max_attempts').' failed sign-ins', Activity::AUTH);
+        }
     }
 
     public static function clear(User $user): void

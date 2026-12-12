@@ -92,6 +92,36 @@ class LoginPageTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_a_lockout_is_logged_once_when_it_starts(): void
+    {
+        for ($i = 0; $i < 7; $i++) {
+            $this->login('admin', 'nope');
+        }
+
+        $rows = ActivityLog::where('activity', 'Account locked after 5 failed sign-ins')->get();
+        $this->assertCount(1, $rows);
+        $this->assertSame('AUTH', $rows[0]->activity_type);
+        $this->assertSame($this->admin()->id, $rows[0]->user_id);
+    }
+
+    public function test_a_correct_password_refused_for_a_locked_or_disabled_account_is_logged(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $this->login('admin', 'nope');
+        }
+        $this->login('admin', 'password123');
+        $this->assertTrue(ActivityLog::where([
+            'activity' => 'Correct password refused: the account is locked', 'activity_type' => 'AUTH', 'user_id' => $this->admin()->id,
+        ])->exists());
+
+        $this->admin()->update(['status_flag' => false, 'account_locked' => false, 'failed_attempts' => 0, 'locked_until' => null]);
+        $this->login('admin', 'password123');
+        $this->assertTrue(ActivityLog::where([
+            'activity' => 'Correct password refused: the account is disabled', 'activity_type' => 'AUTH', 'user_id' => $this->admin()->id,
+        ])->exists());
+        $this->assertGuest();
+    }
+
     public function test_wrong_passwords_while_locked_do_not_extend_the_lock(): void
     {
         for ($i = 0; $i < 5; $i++) {
