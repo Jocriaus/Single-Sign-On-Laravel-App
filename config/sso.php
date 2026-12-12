@@ -14,6 +14,8 @@ return [
     'rate_limit' => [
         'login_per_minute' => (int) env('SSO_RATE_LIMIT_LOGIN', 30),
         'token_per_minute' => (int) env('SSO_RATE_LIMIT_TOKEN', 600),
+        // Every call to /api and /userinfo together, counted before the token is checked.
+        'api_per_minute' => (int) env('SSO_RATE_LIMIT_API', 600),
     ],
     // Reverse proxies or load balancers in front of this server: comma-separated addresses or CIDR ranges, or *.
     'trusted_proxies' => env('SSO_TRUSTED_PROXIES', ''),

@@ -12,6 +12,9 @@ use Throwable;
 /** Writes one audit row per API call, after the answer exists, with secrets masked. */
 class AuditApi
 {
+    /** Refused before anything was done (no valid token, no such address, over the rate limit): the body is not kept. */
+    private const BODY_NOT_KEPT = [401, 404, 429];
+
     public function __construct(private SensitiveDataMasker $masker) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -51,7 +54,7 @@ class AuditApi
             'status' => $status < 400 ? 'success' : 'error',
             'error_code' => isset($envelope['errorCode']) ? mb_substr((string) $envelope['errorCode'], 0, 50) : null,
             'message' => isset($envelope['message']) && is_string($envelope['message']) ? $envelope['message'] : null,
-            'request_body' => $this->requestBody($request),
+            'request_body' => in_array($status, self::BODY_NOT_KEPT, true) ? null : $this->requestBody($request),
             'response_body' => is_string($content) ? $this->masker->mask($content) : null,
         ]);
     }

@@ -4,6 +4,7 @@ namespace Tests\Feature\Api;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Route;
 use Tests\Support\OAuthFlow;
 use Tests\TestCase;
@@ -104,6 +105,28 @@ class ApiAccessTest extends TestCase
 
         $this->assertStringNotContainsString('secret detail', $response->getContent());
         $this->assertStringNotContainsString('RuntimeException', $response->getContent());
+    }
+
+    public function test_a_rejected_bearer_token_is_not_reported_as_an_error(): void
+    {
+        $tokens = $this->tokensFor(User::factory()->create());
+        Exceptions::fake();
+
+        $this->getJson('/api/v1/user/me', $this->bearer('not-a-token'))->assertStatus(401);
+        $this->getJson('/userinfo', $this->bearer('not-a-token'))->assertStatus(401);
+        $this->getJson('/userinfo', $this->bearer($tokens['id_token']))->assertStatus(401);
+
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_unexpected_faults_are_still_reported(): void
+    {
+        Exceptions::fake();
+        Route::get('/api/v1/boom', fn () => throw new \RuntimeException('a real fault'));
+
+        $this->getJson('/api/v1/boom')->assertStatus(500);
+
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'a real fault');
     }
 
     public function test_validation_failures_are_422_with_field_errors_in_data(): void

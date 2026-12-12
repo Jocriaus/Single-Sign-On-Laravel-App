@@ -64,6 +64,19 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('sso-login', fn (Request $request) => $this->perAddress($request, 'login_per_minute'));
         RateLimiter::for('sso-token', fn (Request $request) => $this->perAddress($request, 'token_per_minute'));
+        // Runs for every request (bootstrap/app.php), so calls without a valid token and calls to an address under
+        // /api that matches no route are counted too; it limits only /api and /userinfo, in one count per address.
+        RateLimiter::for('sso-api', function (Request $request) {
+            if (! $request->is('api', 'api/*', 'userinfo')) {
+                return Limit::none();
+            }
+            $limit = Limit::perMinute((int) config('sso.rate_limit.api_per_minute'))->by((string) $request->ip());
+
+            // /api answers 429 in its envelope (bootstrap/app.php); /userinfo in the small JSON of its other errors.
+            return $request->is('userinfo')
+                ? $limit->response(fn (Request $request, array $headers) => response()->json(['error' => 'too_many_requests'], 429, $headers))
+                : $limit;
+        });
 
         Scramble::configure()->withDocumentTransformers(function (OpenApi $openApi) {
             $openApi->secure(SecurityScheme::oauth2()->flow('authorizationCode', function (OAuthFlow $flow) {

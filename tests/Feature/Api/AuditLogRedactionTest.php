@@ -85,6 +85,38 @@ class AuditLogRedactionTest extends TestCase
         $this->assertSame('UNAUTHORIZED', $row->error_code);
     }
 
+    public function test_refused_and_not_found_calls_are_recorded_without_their_request_body(): void
+    {
+        [, $tokens] = $this->adminTokens();
+        ApiAuditLog::query()->delete();
+        $body = ['name' => 'Typed by anyone', 'note' => str_repeat('x', 500)];
+
+        $this->postJson('/api/v1/client', $body)->assertStatus(401);
+        $this->postJson('/api/v1/nothing-here', $body)->assertStatus(404);
+        $this->withToken($tokens['access_token'])->putJson('/api/v1/admin/user/999999', $body)->assertStatus(404);
+
+        $rows = ApiAuditLog::orderBy('id')->get();
+        $this->assertSame([401, 404, 404], $rows->pluck('status_code')->all());
+        $this->assertSame([null, null, null], $rows->pluck('request_body')->all());
+
+        // A call that was handled keeps its (masked) body.
+        $this->withToken($tokens['access_token'])->postJson('/api/v1/client', ['name' => 'Kept', 'redirectUris' => ['https://k.test/cb']])->assertOk();
+        $this->assertStringContainsString('"name":"Kept"', ApiAuditLog::orderByDesc('id')->first()->request_body);
+    }
+
+    public function test_calls_refused_by_the_rate_limit_are_recorded_without_their_request_body(): void
+    {
+        config(['sso.rate_limit.api_per_minute' => 1]);
+        $this->postJson('/api/v1/client', ['a' => 'b'])->assertStatus(401);
+
+        $this->postJson('/api/v1/client', ['a' => str_repeat('b', 5000)])->assertStatus(429);
+
+        $row = ApiAuditLog::orderByDesc('id')->first();
+        $this->assertSame(429, $row->status_code);
+        $this->assertSame('TOO_MANY_REQUESTS', $row->error_code);
+        $this->assertNull($row->request_body);
+    }
+
     public function test_the_masker_hides_keys_at_any_depth_and_omits_non_json(): void
     {
         $masker = new SensitiveDataMasker;

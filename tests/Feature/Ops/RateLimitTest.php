@@ -71,6 +71,44 @@ class RateLimitTest extends TestCase
         }
     }
 
+    public function test_the_api_is_limited_per_address_also_without_a_token(): void
+    {
+        config(['sso.rate_limit.api_per_minute' => 3]);
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->getJson('/api/v1/user/me')->assertStatus(401);
+        }
+        $response = $this->getJson('/api/v1/user/me')->assertStatus(429)->assertJson([
+            'success' => false, 'status' => 429, 'errorCode' => 'TOO_MANY_REQUESTS', 'message' => 'Too many requests. Try again later.',
+        ]);
+        $this->assertGreaterThanOrEqual(1, (int) $response->headers->get('Retry-After'));
+        // Every path under /api, also one that matches no route.
+        $this->postJson('/api/v1/nothing-here')->assertStatus(429)->assertJson(['errorCode' => 'TOO_MANY_REQUESTS']);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->getJson('/api/v1/user/me')->assertStatus(401);
+        // The login form and the token endpoint keep their own limits.
+        $this->assertNotSame(429, $this->attempt()->getStatusCode());
+        $this->assertNotSame(429, $this->post('/oauth2/token', ['grant_type' => 'authorization_code'])->getStatusCode());
+    }
+
+    public function test_userinfo_is_limited_per_address_with_its_own_error_shape(): void
+    {
+        config(['sso.rate_limit.api_per_minute' => 3]);
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->getJson('/userinfo', ['Authorization' => 'Bearer not-a-token'])->assertStatus(401);
+        }
+        $response = $this->getJson('/userinfo', ['Authorization' => 'Bearer not-a-token'])
+            ->assertStatus(429)->assertExactJson(['error' => 'too_many_requests']);
+        $this->assertGreaterThanOrEqual(1, (int) $response->headers->get('Retry-After'));
+        $this->assertNull($response->headers->get('Set-Cookie'));
+    }
+
+    public function test_the_api_limit_defaults_to_600_a_minute(): void
+    {
+        $this->assertSame(600, config('sso.rate_limit.api_per_minute'));
+    }
+
     protected function tearDown(): void
     {
         TrustProxies::flushState();
