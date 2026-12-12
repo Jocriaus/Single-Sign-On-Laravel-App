@@ -22,9 +22,16 @@ All settings are in `.env.docker`, which git ignores. **Every `docker compose` c
 run with `--env-file .env.docker`**, for example `docker compose --env-file .env.docker ps`. The `db`
 service takes only `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD` from that file, so it never receives
 `APP_KEY` or the other SSO settings. The `sso` and `scheduler` containers get the whole file, which holds no
-database root password: there is none to set. Without `--env-file`, commands stop with "required variable
-DB_PASSWORD is missing a value: DB_PASSWORD is not set - run docker compose with --env-file .env.docker".
-Write values without quotes and without `$`.
+database root password: there is none to set. Write values without quotes and without `$`.
+
+**Do not forget `--env-file`.** Without it, Compose reads a file named `.env` in the same directory instead,
+and this repository has one: the settings for running the server without Docker. If the values the `db`
+service needs are missing there, the command stops with an error that names the first missing variable
+and ends with "run docker compose with --env-file .env.docker". But if that `.env` defines `DB_DATABASE`,
+`DB_USERNAME` and a non-empty `DB_PASSWORD`, nothing is refused: on a first start the database would be
+created with those development values while the SSO reads `.env.docker`. Always pass
+`--env-file .env.docker`, for example through a shell alias or a small wrapper script of your own
+(`alias dcsso='docker compose --env-file .env.docker'` in bash).
 
 **Database root.** MariaDB gives `root` a random password on its first start. Nothing uses it, and `root`
 exists only inside the `db` container (`root@localhost`; there is no `root@'%'`, so the `sso` container
@@ -90,12 +97,26 @@ docker compose --env-file .env.docker exec -u mysql db mariadb
 
 6. Register apps at `/admin/apps`.
 
-MariaDB reads `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD` only on its very first start, when it creates
-the database. Changing `DB_PASSWORD` in `.env.docker` later does not change the database's password: the
-`sso` container then stops after 2 minutes with "Last error: ... Access denied for user ...". Change it in
-the database too, through the root shell (`ALTER USER 'sso'@'%' IDENTIFIED BY '...';`), or, on a new
-installation that holds no data yet, remove the stack with `docker compose --env-file .env.docker down -v`
-and start again.
+MariaDB reads its settings only on its very first start, when it creates the database in the `db-data`
+volume. Two consequences:
+
+- Changing `DB_PASSWORD` in `.env.docker` later does not change the database's password: the `sso`
+  container then stops after 2 minutes with "Last error: ... Access denied for user ...". Change it in the
+  database too, through the root shell (`ALTER USER 'sso'@'%' IDENTIFIED BY '...';`).
+- **A `db-data` volume made by an earlier version of this stack keeps its old accounts**: a root account
+  reachable over the network with the old root password, and no local socket account. The root-shell and
+  dump commands in this guide (`exec -u mysql db ...`) fail there. If that volume holds nothing you need,
+  remove the old stack before the first real start:
+
+  ```bash
+  docker compose --env-file .env.docker down -v
+  ```
+
+  This deletes the database **and the signing key** (both volumes). If the volume does hold data you need,
+  keep it, and do not rely on the socket commands.
+
+On a new installation that holds no data yet, the same `down -v` and a new start is also the simplest way
+out of any wrong first-start value.
 
 ## Settings
 
@@ -154,12 +175,18 @@ docker compose --env-file .env.docker pull db && docker compose --env-file .env.
 
 ## Backups
 
+Backups go to a directory **outside the repository**, so that a later `git add` can never pick them up.
+The examples, run from the repository's directory, use `../sso-backup/` next to it; create it first
+(`mkdir ../sso-backup`). Keep that directory, or wherever you move the files, private and off the web
+server. (`.gitignore` also ignores `oauth-*.key` and `sso-backup*.sql` in the repository's top directory,
+as a safety net only.)
+
 **Signing key.** Copy the two files out once and keep the private key private (it signs every token; anyone
 who has it can sign in to every app as anyone). It changes only if you replace it:
 
 ```bash
-docker compose --env-file .env.docker cp sso:/var/www/html/storage/oauth-private.key .
-docker compose --env-file .env.docker cp sso:/var/www/html/storage/oauth-public.key .
+docker compose --env-file .env.docker cp sso:/var/www/html/storage/oauth-private.key ../sso-backup/
+docker compose --env-file .env.docker cp sso:/var/www/html/storage/oauth-public.key ../sso-backup/
 ```
 
 (`docker compose cp` copies the bytes as they are. Do not use `exec ... cat ... > file`: Windows PowerShell
@@ -171,8 +198,8 @@ and `chmod` are not optional: `docker compose cp` leaves the files owned by root
 (mode 0755).
 
 ```bash
-docker compose --env-file .env.docker cp oauth-private.key sso:/var/www/html/storage/oauth-private.key
-docker compose --env-file .env.docker cp oauth-public.key sso:/var/www/html/storage/oauth-public.key
+docker compose --env-file .env.docker cp ../sso-backup/oauth-private.key sso:/var/www/html/storage/oauth-private.key
+docker compose --env-file .env.docker cp ../sso-backup/oauth-public.key sso:/var/www/html/storage/oauth-public.key
 docker compose --env-file .env.docker exec -u root sso chown www-data:www-data storage/oauth-private.key storage/oauth-public.key
 docker compose --env-file .env.docker exec -u root sso chmod 600 storage/oauth-private.key
 docker compose --env-file .env.docker exec -u root sso chmod 660 storage/oauth-public.key
@@ -185,7 +212,7 @@ above):
 
 ```bash
 docker compose --env-file .env.docker exec -u mysql db sh -c 'mariadb-dump --single-transaction "$MARIADB_DATABASE" > /tmp/sso-backup.sql'
-docker compose --env-file .env.docker cp db:/tmp/sso-backup.sql .
+docker compose --env-file .env.docker cp db:/tmp/sso-backup.sql ../sso-backup/
 docker compose --env-file .env.docker exec -u mysql db rm /tmp/sso-backup.sql
 ```
 

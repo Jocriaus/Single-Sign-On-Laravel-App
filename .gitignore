@@ -14,9 +14,11 @@
 /.zed
 /auth.json
 /node_modules
+/oauth-*.key
 /public/build
 /public/hot
 /public/storage
+/sso-backup*.sql
 /storage/*.key
 /storage/pail
 /vendor
