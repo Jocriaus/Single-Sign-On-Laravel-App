@@ -56,6 +56,21 @@ class LoginPageTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_a_failed_sign_in_logs_the_name_only_when_it_is_an_account(): void
+    {
+        // People sometimes type their password into the username field.
+        $this->login('my-Secret-passw0rd', 'nope');
+
+        $row = ActivityLog::sole();
+        $this->assertSame('Failed sign-in for an unknown account', $row->activity);
+        $this->assertSame('AUTH', $row->activity_type);
+        $this->assertNull($row->user_id);
+        $this->assertFalse(ActivityLog::where('activity', 'like', '%passw0rd%')->exists());
+
+        $this->login(' ADMIN ', 'nope');
+        $this->assertTrue(ActivityLog::where(['activity' => 'Failed sign-in for "admin"', 'user_id' => $this->admin()->id])->exists());
+    }
+
     public function test_five_wrong_passwords_lock_the_account(): void
     {
         for ($i = 1; $i <= 6; $i++) {

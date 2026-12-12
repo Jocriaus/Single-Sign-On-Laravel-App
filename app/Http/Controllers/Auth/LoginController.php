@@ -52,7 +52,8 @@ class LoginController extends Controller
             if ($user && ! Lockout::isLocked($user)) {
                 Lockout::recordFailure($user);
             }
-            Activity::log($user, 'Failed sign-in for "'.Str::limit(trim($data['username']), 100, '').'"', Activity::AUTH);
+            // What was typed is kept only when it names an account: people sometimes type their password there.
+            Activity::log($user, $user ? 'Failed sign-in for "'.Str::limit($user->username, 100, '').'"' : 'Failed sign-in for an unknown account', Activity::AUTH);
 
             return $this->back('Wrong username or password.', $data['username']);
         }
