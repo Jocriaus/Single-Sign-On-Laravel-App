@@ -193,8 +193,12 @@ A JSON API under `/api/v1`, called with an access token from this server (`Autho
 The admin paths also need the `sso.admin` scope on the token, so a token from an ordinary app cannot
 administer the SSO. Roles are read from the database on every call: a removed role stops working at once.
 Answers use the envelope `success`, `message`, `data`, `timestamp`, `status`, `errorCode`, `error`. Every call
-to `/api` is recorded in `api_audit_logs` with passwords, secrets and tokens masked, along with the calling
-user and app.
+to `/api` is recorded in `api_audit_logs`: who called (the user and the app), what was called, when, from where
+(the client address and browser) and with what result (status, error code, message). In the request and
+response bodies kept with it, secrets (passwords, client secrets, tokens) and personal details (names, emails,
+sign-in and ID numbers, and activity texts that name an account) are masked; ids, roles, account types and
+states, and app details stay readable. A call refused before anything was done (401, 404, 429) keeps no
+request body.
 
 **Documentation.** The API is described at `/docs/api` (the OpenAPI document is at `/docs/api.json`). Both are
 only for someone signed in to the SSO as an `ICTO_ADMIN` or `ADMIN`. The viewer (Scalar) loads from

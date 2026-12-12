@@ -74,6 +74,57 @@ class AuditLogRedactionTest extends TestCase
         $this->assertStringNotContainsString($temporary, ApiAuditLog::orderByDesc('id')->first()->response_body);
     }
 
+    public function test_personal_details_never_reach_the_audit_trail(): void
+    {
+        [, $tokens] = $this->adminTokens();
+        $person = [
+            'userType' => 'Student', 'studentNumber' => '2026-424242', 'username' => 'jdc-login-77',
+            'email' => 'juanito.delacruz@bulsu.test', 'firstName' => 'Juanito', 'middleName' => 'Santoseno',
+            'middleInitial' => 'Zq.', 'lastName' => 'Delacruzado', 'suffix' => 'Jrx',
+        ];
+
+        $id = $this->withToken($tokens['access_token'])->postJson('/api/v1/admin/user', $person)->assertOk()->json('data.id');
+        $this->withToken($tokens['access_token'])->getJson('/api/v1/admin/user/all?q=Delacruzado')->assertOk()->assertJsonPath('data.items.0.id', $id);
+        // The activity texts listed here name the account ("Created account jdc-login-77").
+        $this->withToken($tokens['access_token'])->getJson('/api/v1/admin/logs')->assertOk();
+
+        $rows = ApiAuditLog::whereIn('endpoint', ['/api/v1/admin/user', '/api/v1/admin/user/all', '/api/v1/admin/logs'])->orderBy('id')->get();
+        $this->assertCount(3, $rows);
+        foreach ($rows as $row) {
+            $stored = $row->request_body.' '.$row->response_body.' '.$row->message;
+            foreach (['juanito', 'Juanito', 'Santoseno', 'Zq.', 'Delacruzado', 'Jrx', 'jdc-login-77', '2026-424242'] as $personal) {
+                $this->assertStringNotContainsString($personal, $stored, "{$row->endpoint} keeps {$personal}");
+            }
+        }
+
+        [$created, $listed] = [json_decode($rows[0]->response_body, true)['data'], json_decode($rows[1]->response_body, true)['data']['items'][0]];
+        foreach ([$created, $listed] as $user) {
+            $this->assertSame($id, $user['id']);
+            $this->assertSame(['STUDENT'], $user['roles']);
+            $this->assertSame('Student', $user['userType']);
+            $this->assertTrue($user['enabled']);
+            $this->assertSame('***', $user['email']);
+        }
+        $this->assertSame('Student', json_decode($rows[0]->request_body, true)['userType']);
+        $this->assertSame('User created.', $rows[0]->message);
+    }
+
+    public function test_a_profile_object_is_masked_whole_and_ids_roles_and_app_details_stay(): void
+    {
+        $masked = (new SensitiveDataMasker)->mask(json_encode([
+            'id' => 5, 'userId' => 7, 'clientId' => 'c-1', 'clientName' => 'Library', 'roles' => ['ADMIN'], 'userType' => 'Employee',
+            'locked' => false, 'redirectUris' => ['https://l.test/cb'], 'createdAt' => '2026-12-12T00:00:00+00:00',
+            'Preferred_Username' => 'x', 'given-name' => 'x', 'FAMILY_NAME' => 'x', 'student_no' => 'x', 'employeeNo' => 'x',
+            'ip_address' => 'x', 'userAgent' => 'x', 'name' => 'x',
+            'nested' => [['user_profile' => ['first_name' => 'Ana', 'studentNo' => '2026-1']]],
+        ]));
+
+        $this->assertSame('{"id":5,"userId":7,"clientId":"c-1","clientName":"Library","roles":["ADMIN"],"userType":"Employee",'
+            .'"locked":false,"redirectUris":["https://l.test/cb"],"createdAt":"2026-12-12T00:00:00+00:00",'
+            .'"Preferred_Username":"***","given-name":"***","FAMILY_NAME":"***","student_no":"***","employeeNo":"***",'
+            .'"ip_address":"***","userAgent":"***","name":"***","nested":[{"user_profile":"***"}]}', $masked);
+    }
+
     public function test_unauthenticated_calls_are_recorded_too(): void
     {
         $this->getJson('/api/v1/user/me')->assertStatus(401);
@@ -101,7 +152,7 @@ class AuditLogRedactionTest extends TestCase
 
         // A call that was handled keeps its (masked) body.
         $this->withToken($tokens['access_token'])->postJson('/api/v1/client', ['name' => 'Kept', 'redirectUris' => ['https://k.test/cb']])->assertOk();
-        $this->assertStringContainsString('"name":"Kept"', ApiAuditLog::orderByDesc('id')->first()->request_body);
+        $this->assertStringContainsString('"redirectUris":["https://k.test/cb"]', ApiAuditLog::orderByDesc('id')->first()->request_body);
     }
 
     public function test_calls_refused_by_the_rate_limit_are_recorded_without_their_request_body(): void
