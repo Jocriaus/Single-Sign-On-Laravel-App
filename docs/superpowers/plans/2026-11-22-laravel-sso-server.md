@@ -13,19 +13,19 @@
 <!-- progress:begin -->
 ## Progress
 
-Last updated: 2026-12-08 20:35. **21 of 22 tasks complete**, plus one extra task (starter kits), each built by
-one agent and reviewed by another. Suite after Task 21: 364 tests passing (2521 assertions). Work is on branch
-`feature/laravel-sso-server`. Waiting for the owner's go-ahead for Task 22.
+Last updated: 2026-12-12. **All 22 tasks are complete**, plus the starter kits, the whole-branch review with its
+fixes, and a Docker setup. Each task was built by one agent and reviewed by another. Suite: 402 tests passing
+(2885 assertions). Work is on branch `feature/laravel-sso-server`; it has not been merged, and the commits
+since Task 21 are local only.
 
-**Owner decisions, 2026-12-07:**
+**Owner decisions**
 
-- This server replaces the Spring Boot server and stands alone. The starter kits now live in `starter-kits/`
-  in this repository.
-- Only an ICTO admin may create an admin-type account or change an account to that type. This confirms what
-  was built in Task 12.
-- The database is MariaDB or MySQL. PostgreSQL is not a target: the migrations still use portable column
-  types, but it has never been run and is not supported. Everything so far ran on MariaDB 10.4 (XAMPP) and, in
-  tests, on SQLite; MySQL itself has not been run.
+- This server replaces the Spring Boot server and stands alone (2026-12-07).
+- Only an ICTO admin may create an admin-type account or change an account to that type (2026-12-07).
+- The database is MariaDB or MySQL; PostgreSQL is not supported. Everything ran on MariaDB 10.4 (XAMPP), on
+  MariaDB 11.4 in Docker, and on SQLite in tests; MySQL itself has not been run (2026-12-07).
+- Personal details are masked in the stored API audit copies (2026-12-12).
+- The sign-in, token and API rate limits are listed settings in `.env.example` (2026-12-12).
 
 | Task | Status | Commits |
 |------|--------|---------|
@@ -51,92 +51,85 @@ one agent and reviewed by another. Suite after Task 21: 364 tests passing (2521 
 | 20. Standard claims, discovery and user info | Done, review clean | `a317d79` |
 | Extra: starter kits brought into this repository | Done, review clean | `f36bf28` |
 | 21. Logout strictness | Done, review clean | `01de0f8` |
-| 22. Run the conformance suite | Not started; needs the owner's go-ahead | |
+| 22. Run the conformance suite | Done, review clean; result checked against the suite directly | `4612992` |
+| Whole-branch review and its fixes | Done: 6 important findings fixed, re-reviewed | `8841f93` to `6c1a0b2` |
+| Extra: Docker image and compose stack | Done after one fix round | `209aa3b`, `88b2ad7` |
+
+### Results of the outside checks
+
+- **OpenID conformance, Basic OP plan** (local run, suite 5.3.5, 2026-12-12): 35 modules; 21 passed, 6 warning,
+  4 review (screenshots uploaded, not yet judged by a person), 4 skipped, 0 failed. Not a certification. See
+  `docs/conformance.md`. The Config plan and both logout plans need HTTPS and have not been run.
+- **Starter kits** (Laravel and Express): both sign in, share one sign-in, and sign out of each other against
+  this server.
+- **A real application** (the ICTO service-request backend, tested on a scratch copy; the real repository was
+  not changed): works with about 40 lines of changes in three files. Its admin panel, its own API tokens,
+  sign-out in both directions and the per-app access rule all worked, against this server on the host and in
+  Docker.
+- **Docker**: the image builds and runs with MariaDB; sign-out notices reach an app on the first try; the
+  signing key, accounts and apps survive a restart; key backup and restore were tested.
 
 ### What remains
 
-**Tasks still to build**
+**For the owner**
 
-1. **Task 22**: run the OpenID Foundation conformance suite (Basic OP plan, 38 modules) locally in Docker, fix
-   what fails, and write `docs/conformance.md`. The Config and both logout plans need HTTPS, so they wait for
-   a deployed server.
-
-**After the tasks**
-
-2. One review of the whole branch on the most capable model, then one round of fixes for what it finds. It
-   should triage the deferred points below.
-3. Decide how the branch is merged (pull request or direct merge).
-
-**Needs the owner**
-
-- **Go-ahead for Task 22.** It adds `127.0.0.1 localhost.emobix.co.uk` to the Windows `hosts` file
-  (administrator prompt) and pulls and runs the conformance suite's Docker images. Docker Desktop was not
-  running when checked on 2026-12-08 and has to be started first.
+- **Merge the branch** (pull request or direct merge).
 - **Browser check of `/docs/api`.** Nobody has signed in from the documentation page. Steps: set
   `SSO_ADMIN_CLIENT_SECRET` to 32 random characters, run `php artisan sso:install` and `php artisan serve`,
   sign in as an ICTO admin, open `/docs/api`, choose the OAuth2 authorization-code option, enter client id
-  `sso-admin-console` and the secret, tick all scopes, authorize, then send `GET /v1/user/me`. Two things may
-  fail: the viewer may use a redirect address other than `{issuer}/docs/api`, and it may not send PKCE, which
-  the admin client requires. The fallback is pasting an access token.
-- **Deployment choices:** PHP-FPM or Apache mod_php (under mod_php the browser waits up to about 5 seconds per
-  app that does not answer a logout notice); the value of `SSO_TRUSTED_PROXIES`.
-- **Retiring the Spring Boot server.** Nothing in that repository was changed. Apps that used it need a new
-  `SSO_ISSUER` and must be registered again here; client ids and secrets do not carry over.
-- **Certification** (USD 700 for members, USD 3,500 for non-members) is the owner's decision after deployment.
+  `sso-admin-console` and the secret, tick all scopes, authorize, then send `GET /v1/user/me`. The viewer may
+  use a different redirect address than `{issuer}/docs/api`, and may not send PKCE, which the admin client
+  requires. The fallback is pasting an access token.
+- **Review one decision made during the build:** an account locked by wrong guesses keeps the apps it is
+  already signed in to; the lock only blocks typing a password. This departs from the Spring Boot server.
+- **Before go-live:** set `SSO_RATE_LIMIT_LOGIN` for the campus network (30 a minute per address is too low
+  when many people share one address) and size `SSO_RATE_LIMIT_TOKEN` and `SSO_RATE_LIMIT_API` per app server;
+  choose PHP-FPM (as in the Docker image) or Apache mod_php; set `SSO_TRUSTED_PROXIES`; load-test sign-in at
+  class-start rates; run the three HTTPS conformance plans; remove the six Docker volumes left by the tests.
+- **Moving apps off the Spring Boot server:** each app needs a new `SSO_ISSUER`, must be registered again
+  here, and must clear the `sso_sub` links the starter kit saved, because those ids belong to the old server.
+- **Starter kit weaknesses found with the ICTO application** (not fixed): the Laravel kit assumes the app's
+  default guard is a session guard; a person with an SSO account but no account in the app sees a bare 403 and
+  cannot sign out of the SSO from there; tightening an app's access rule does not end sessions the app itself
+  already holds.
+- **Certification** (USD 700 for members, USD 3,500 for non-members) after deployment, if wanted.
 
-**Deferred points for the whole-branch review** (raised by reviewers; none blocked a task)
+**Deferred points** (raised by reviewers; the whole-branch review judged each "fix later" or "leave as is")
 
-*Security hardening*
+*Fix later*
 
-- The change-password form does not limit guesses of the current password.
-- `AccountService` checks permission and then writes without a row lock. Two ICTO admins acting on each other
-  in the same instant could slip past the one-at-a-time rules; a backstop check exists but is tested only
-  directly.
-- `/userinfo` returns Laravel's debug JSON on an unexpected error when `APP_DEBUG` is true.
-- The documentation page's viewer script is pinned to a version but has no integrity hash.
-- `state` on sign-out has no length limit; an app's logout address is written to the log as registered.
-- Passport logs every rejected bearer token as an error with a stack trace.
-- A code presented twice revokes that sign-in's tokens. Another registered app holding the used code could
-  trigger this; the effect is that the person signs in to that app again.
-- `/userinfo` accepts the token in a JSON POST body as well as a form body; the standard allows only a form.
-
-*Robustness*
-
-- `Client::findById` does not exclude revoked apps; two callers check `revoked` themselves and three do not.
-  No screen or API route sets `revoked` today, so this matters only if the database is changed directly.
-- A stolen but genuine ID token for a person can still be used to sign that person out, and a bare visit to
-  `/connect/logout` signs the visitor out. Both are inherent to this kind of sign-out and predate Task 21.
-
-- The token endpoint decrypts the code or refresh token a second time (about 91 ms). The ids could be captured
-  from the library's own hooks instead, which would also remove the expiry reset in `AccessTokenRepository`.
-- A sign-in record is created before its code is issued; abandoned ones are removed by cleanup after 8 hours.
-- Logout notices are not undone if a later step in the same request fails.
+- The documentation page's viewer script is pinned to a version but has no integrity hash; self-host it or add
+  one before go-live.
+- `Client::findById` does not exclude revoked apps (nothing can revoke an app today).
+- The token endpoint decrypts the code or refresh token a second time (about 91 ms); remove it with the load
+  test.
 - `refuse()` in `AuthorizeController` does not log the library's error.
-- The seeder fails if the `admin` account was soft-deleted.
-- A failed confirm checkbox in the console redirects to the previous page, not the user's page.
-- Console and API search does not escape `%` and `_`.
-- The rate limiter counts successful sign-ins too; a campus network with more than 30 sign-ins a minute from
-  one address would be refused.
-- A cross-site form POST to `/oauth2/authorize` arrives without the session cookie and replaces it. The README
-  tells apps to use GET.
-- `state` with spaces at either end comes back trimmed.
+- Sign-in parameters such as `state` come back with spaces at either end removed (the OAuth library trims
+  them).
+- The users list runs one role query per row.
+- Cleanup batches two of its four deletes; batch the other two.
+- Redirect addresses may use plain `http` on any host; warn or refuse in production.
+- A stolen old ID token can be used to sign that person's apps out repeatedly while their SSO session lasts;
+  bound the token's age.
+- Audit masking works by field name: a number put in an address, or in a field the API does not know, is
+  stored as sent.
+- Tests worth adding: `/userinfo` with single scopes; a user with no roles against an app with no rule; the
+  overview's counts; cleanup batching; array or empty `access_token` in a POST body.
+- Three starter-kit checks were not repeated from this repository's copies (second browser, no-access page,
+  second sign-out); do them in the go-live smoke test.
 
-*Tests worth adding*
+*Left as is, with the reason*
 
-- An expired lock no longer blocks a refresh; the new refresh token's expiry after a rotation.
-- `/userinfo` with `openid email` only and with `openid profile` only; locked and must-change-password
-  accounts refused at `/userinfo` and the API.
-- A user with no roles against an app with no rule; refusal by an access rule on the code exchange.
-- A sign-out hint for one app with a return address registered only for another.
-- The overview page's exact counts and its 20-row limit.
-- Cleanup batching (the current test would pass without batching).
-- An array or empty `access_token` in a POST body; access tokens do not carry the new name claims.
-
-*Checks not repeated from this repository's copies of the starter kits*
-
-- A second browser staying signed in, the "You don't have access" page, and a second sign-out once the Express
-  kit holds the signing keys. All three passed on 2026-11-22 from the earlier copies, and the kit code differs
-  only in its default server address.
+- `AccountService` checks permission and then writes without a row lock: needs two ICTO admins acting on each
+  other in the same instant, and a backstop runs inside the transaction.
+- A reused authorization code revokes that sign-in's tokens, and another registered app holding the used code
+  could trigger it: standard behaviour; the effect is one more sign-in.
+- A bare visit to `/connect/logout` signs the visitor out: inherent to this kind of sign-out.
+- `/userinfo` accepts the token in a JSON body as well as a form body.
+- A sign-in record is created before its code; cleanup removes abandoned ones after 8 hours.
+- The seeder fails if the `admin` account was soft-deleted; nothing deletes users.
+- Search does not escape `%` and `_`; administrators only.
+- `sso:install` treats one of the two key files as "key exists".
 
 **Differences from the plan text, decided during the build**
 
@@ -148,16 +141,24 @@ one agent and reviewed by another. Suite after Task 21: 364 tests passing (2521 
 - Redirect addresses are refused if they contain credentials, whitespace or control characters.
 - Client ids must match `[A-Za-z0-9-]{1,100}`; Passport's UUID-only check was relaxed to allow
   `sso-admin-console`.
-- The API audit step runs for every request under `/api`, including addresses that match no route.
+- The API audit step runs for every request under `/api`, including addresses that match no route, except
+  calls refused by the rate limit and browsers' CORS preflight checks.
 - Added `PUT /api/v1/admin/user/{id}/enable`, which the Spring Boot API lacks.
-- Added the setting `SSO_TRUSTED_PROXIES`.
+- Added the settings `SSO_TRUSTED_PROXIES` and `SSO_RATE_LIMIT_API`.
 - Cleanup keeps any access-token record a live refresh token still depends on.
-- Only ICTO admins may create or switch to admin-type accounts.
 - The Scalar viewer's third-party proxy is switched off.
 - The re-authentication marker records that a password was really typed and is valid for 300 seconds.
 - A missing or unsupported `response_type` is answered with an error redirect when the app and its return
   address check out exactly, otherwise with the error page.
 - The starter kits live in this repository, defaulting to `http://localhost:8000`.
+- An account lock limits password entry only.
+- Sign-out through an app works without an SSO session; a password reset or change ends the account's other
+  sessions and app sign-ins; a reset clears a lock.
+- No role is added while a temporary password is outstanding.
+- The activity log records a sign-in to an app once, not every refresh.
+- `sso:check` fails on a reachable server that is not in production mode and while `admin` still has its
+  default password.
+- Docker files were added: `Dockerfile`, `compose.yaml`, `docker/`, `docs/docker.md`.
 <!-- progress:end -->
 
 ## Global Constraints
@@ -1156,7 +1157,7 @@ This replaces Task 11's rule that an unregistered address lands on `/login?logou
 
 This task needs the owner's go-ahead for two actions on this machine: adding a line to the Windows `hosts` file (needs an administrator prompt) and pulling and running the suite's Docker images.
 
-- [ ] **Step 1: Start the suite.** Add `127.0.0.1 localhost.emobix.co.uk` to `C:\Windows\System32\drivers\etc\hosts`. In a scratch folder outside the repository:
+- [x] **Step 1: Start the suite.** Add `127.0.0.1 localhost.emobix.co.uk` to `C:\Windows\System32\drivers\etc\hosts`. In a scratch folder outside the repository:
 
 ```bash
 curl -O https://gitlab.com/openid/conformance-suite/-/raw/master/docker-compose-prebuilt.yml
@@ -1165,11 +1166,11 @@ docker compose -f docker-compose-prebuilt.yml up
 
 Expected: `https://localhost.emobix.co.uk:8443/` opens (self-signed certificate).
 
-- [ ] **Step 2: Start the server where the suite can reach it.** The suite calls the server from inside a container and the browser calls it from Windows, so both must resolve one name. Set `SSO_ISSUER=http://host.docker.internal:8000` and `APP_URL` to the same, run `php artisan config:clear` and `php artisan serve --host=0.0.0.0 --port=8000`. Confirm `http://host.docker.internal:8000/.well-known/openid-configuration` opens in the browser; if the name does not resolve on Windows, add `127.0.0.1 host.docker.internal` to `hosts`.
+- [x] **Step 2: Start the server where the suite can reach it.** The suite calls the server from inside a container and the browser calls it from Windows, so both must resolve one name. Set `SSO_ISSUER=http://host.docker.internal:8000` and `APP_URL` to the same, run `php artisan config:clear` and `php artisan serve --host=0.0.0.0 --port=8000`. Confirm `http://host.docker.internal:8000/.well-known/openid-configuration` opens in the browser; if the name does not resolve on Windows, add `127.0.0.1 host.docker.internal` to `hosts`.
 
-- [ ] **Step 3: Register the test clients** in `/admin/apps`: two apps, each with "Require PKCE" off, scopes `openid profile email`, redirect address `https://localhost.emobix.co.uk:8443/test/a/bulsu-sso/callback`. Create a test account (a student with first, middle and last name) that has already changed its password. The suite's second client-authentication client may be the first app, since every app accepts both methods.
+- [x] **Step 3: Register the test clients** in `/admin/apps`: two apps, each with "Require PKCE" off, scopes `openid profile email`, redirect address `https://localhost.emobix.co.uk:8443/test/a/bulsu-sso/callback`. Create a test account (a student with first, middle and last name) that has already changed its password. The suite's second client-authentication client may be the first app, since every app accepts both methods.
 
-- [ ] **Step 4: Run the Basic plan.** Create plan `oidcc-basic-certification-test-plan` with server metadata `discovery` and client registration `static_client`. Save the configuration as `docs/conformance/basic-config.json` with the secrets replaced by `REPLACE_ME`:
+- [x] **Step 4: Run the Basic plan.** Create plan `oidcc-basic-certification-test-plan` with server metadata `discovery` and client registration `static_client`. Save the configuration as `docs/conformance/basic-config.json` with the secrets replaced by `REPLACE_ME`:
 
 ```json
 {
@@ -1182,10 +1183,10 @@ Expected: `https://localhost.emobix.co.uk:8443/` opens (self-signed certificate)
 
 If the suite's form asks for a separate `client_secret_post` client, give it the first app's id and secret. Expected: every module ends PASSED, WARNING, REVIEW or SKIPPED; none FAILED or INTERRUPTED. Expected warnings: `email_verified` missing. Expected skips: the address and phone scope modules and the request-object modules.
 
-- [ ] **Step 5: Fix every failure.** For each FAILED module: write a failing feature test that reproduces it, fix the server, re-run the module. If the redirect address the suite actually uses differs from Step 3, register the one it shows.
+- [x] **Step 5: Fix every failure.** For each FAILED module: write a failing feature test that reproduces it, fix the server, re-run the module. If the redirect address the suite actually uses differs from Step 3, register the one it shows.
 
-- [ ] **Step 6: Write `docs/conformance.md`**: how to repeat Steps 1 to 4; the date, the suite version shown in its footer, and the result of each module; each accepted warning with its reason; and the remaining plans, which need HTTPS and therefore a deployed server: `oidcc-config-certification-test-plan`, `oidcc-rp-initiated-logout-certification-test-plan`, `oidcc-backchannel-rp-initiated-logout-certification-test-plan`. For those, list what to register (logout address `.../test/a/<alias>/backchannel_logout`, post-logout address `.../test/a/<alias>/post_logout_redirect`) and that certification must be published from `www.certification.openid.net`, at USD 700 for members or USD 3,500 for non-members.
+- [x] **Step 6: Write `docs/conformance.md`**: how to repeat Steps 1 to 4; the date, the suite version shown in its footer, and the result of each module; each accepted warning with its reason; and the remaining plans, which need HTTPS and therefore a deployed server: `oidcc-config-certification-test-plan`, `oidcc-rp-initiated-logout-certification-test-plan`, `oidcc-backchannel-rp-initiated-logout-certification-test-plan`. For those, list what to register (logout address `.../test/a/<alias>/backchannel_logout`, post-logout address `.../test/a/<alias>/post_logout_redirect`) and that certification must be published from `www.certification.openid.net`, at USD 700 for members or USD 3,500 for non-members.
 
-- [ ] **Step 7: Restore local settings.** Set `SSO_ISSUER` and `APP_URL` back to `http://localhost:8000`, stop the containers, run `php artisan test`. Expected: PASS.
+- [x] **Step 7: Restore local settings.** Set `SSO_ISSUER` and `APP_URL` back to `http://localhost:8000`, stop the containers, run `php artisan test`. Expected: PASS.
 
-- [ ] **Step 8: Commit** `git add docs && git commit -m "Conformance suite: Basic OP run and instructions for the HTTPS plans"`
+- [x] **Step 8: Commit** `git add docs && git commit -m "Conformance suite: Basic OP run and instructions for the HTTPS plans"`
