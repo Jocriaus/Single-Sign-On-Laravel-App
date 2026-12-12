@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Sso;
 
+use App\Http\Middleware\EnsureSessionOwner;
 use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
@@ -85,7 +86,10 @@ class PasswordChangeTest extends TestCase
     public function test_changing_the_password_clears_the_flag_and_continues_where_the_user_was_going(): void
     {
         $user = $this->flagged();
-        $this->actingAs($user)->withSession(['sso.sid' => 'abc', 'sso.user_id' => $user->id, 'sso.username' => $user->username]);
+        $this->actingAs($user)->withSession([
+            'sso.sid' => 'abc', 'sso.user_id' => $user->id, 'sso.username' => $user->username,
+            'sso.pwd' => EnsureSessionOwner::passwordStamp($user),
+        ]);
         $this->get('/')->assertRedirect('/change-password');
         $this->change()->assertRedirect('/');
 

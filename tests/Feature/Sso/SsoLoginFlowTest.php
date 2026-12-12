@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Sso;
 
+use App\Http\Middleware\EnsureSessionOwner;
 use App\Models\ActivityLog;
 use App\Models\SignIn;
 use App\Models\User;
@@ -225,7 +226,9 @@ class SsoLoginFlowTest extends TestCase
         $app = $this->registerApp();
         $user = User::factory()->create();
         // The account owns the session, but sso.sid and sso.auth_time are missing.
-        $this->actingAs($user)->withSession(['sso.user_id' => $user->id, 'sso.username' => $user->username]);
+        $this->actingAs($user)->withSession([
+            'sso.user_id' => $user->id, 'sso.username' => $user->username, 'sso.pwd' => EnsureSessionOwner::passwordStamp($user),
+        ]);
 
         $this->authorize($app['client'], ['code_challenge' => $this->challenge(Str::random(64))])
             ->assertRedirect('/login');

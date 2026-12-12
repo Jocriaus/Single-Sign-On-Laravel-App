@@ -4,6 +4,7 @@ namespace Tests\Feature\Sso;
 
 use App\Models\SignIn;
 use App\Models\User;
+use App\Sso\Accounts\AccountService;
 use App\Sso\OAuth\SigningKey;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
@@ -478,6 +479,96 @@ class BackChannelLogoutTest extends TestCase
 
         $this->get('/')->assertRedirect('/login');
         $this->assertGuest();
+    }
+
+    /** Signs in through the login form, as a browser does. */
+    private function typePassword(User $user, string $password = 'correct-horse-battery'): void
+    {
+        $this->post('/login', ['username' => $user->username, 'password' => $password])->assertRedirect('/');
+    }
+
+    /** A browser that comes back later: the account is loaded afresh from the database for its next request. */
+    private function returnAs(array $session): void
+    {
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->withSession($session);
+    }
+
+    public function test_a_password_reset_ends_the_persons_sso_session_and_app_sign_ins(): void
+    {
+        Http::fake();
+        $admin = User::factory()->employee()->withRole('ADMIN')->create();
+        $user = User::factory()->student()->create();
+        $app = $this->appAt('library');
+        $this->typePassword($user);
+        $tokens = $this->signInToApp($app);
+        $browser = session()->all();
+
+        app(AccountService::class)->resetPassword($admin, $user->fresh());
+
+        $this->assertSame(0, SignIn::count());
+        $this->assertSame(0, DB::table('oauth_refresh_tokens')->where('revoked', false)->count());
+        $this->refresh($app, $tokens['refresh_token'])->assertStatus(400)->assertJson(['error' => 'invalid_grant']);
+        // Notices go out when a request ends; outside one (as here) that is the next request.
+        Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://library.test/backchannel-logout');
+        // Ended, not just sent to change the password: whoever held the session must type the new password.
+        $this->returnAs($browser);
+        $this->get('/')->assertRedirect('/login');
+        $this->assertGuest();
+    }
+
+    public function test_a_password_change_ends_the_accounts_other_sessions_and_their_app_sign_ins(): void
+    {
+        Http::fake();
+        $user = User::factory()->create();
+        $library = $this->appAt('library');
+        $grades = $this->appAt('grades');
+        $this->typePassword($user);                 // the first browser
+        $other = $this->signInToApp($library);
+        $first = session()->all();
+        $this->returnAs([]);
+        $this->typePassword($user);                 // a second browser, where the password is changed
+        $mine = $this->signInToApp($grades);
+
+        $this->post('/change-password', [
+            'current_password' => 'correct-horse-battery',
+            'new_password' => 'a-brand-new-passphrase',
+            'new_password_confirmation' => 'a-brand-new-passphrase',
+        ])->assertRedirect('/');
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://library.test/backchannel-logout');
+        $this->refresh($library, $other['refresh_token'])->assertStatus(400)->assertJson(['error' => 'invalid_grant']);
+        $this->getJson('/userinfo', $this->bearer($other['access_token']))->assertStatus(401);
+        $this->refresh($grades, $mine['refresh_token'])->assertOk();
+        $this->assertSame([$grades['client']->id], SignIn::pluck('client_id')->all());
+
+        $this->returnAs($first);
+        $this->get('/')->assertRedirect('/login');
+        $this->assertGuest();
+    }
+
+    public function test_the_session_that_changed_the_password_stays_signed_in(): void
+    {
+        Http::fake();
+        $user = User::factory()->create();
+        $app = $this->appAt('library');
+        $this->typePassword($user);
+        $tokens = $this->signInToApp($app);
+
+        $this->post('/change-password', [
+            'current_password' => 'correct-horse-battery',
+            'new_password' => 'a-brand-new-passphrase',
+            'new_password_confirmation' => 'a-brand-new-passphrase',
+        ])->assertRedirect('/');
+
+        $this->returnAs(session()->all());
+        $this->get('/')->assertOk();
+        $this->assertAuthenticatedAs($user);
+        $this->refresh($app, $tokens['refresh_token'])->assertOk();
+        $this->signInToApp($app);
+        Http::assertNothingSent();
     }
 
     public function test_the_session_check_leaves_the_session_less_endpoints_alone(): void

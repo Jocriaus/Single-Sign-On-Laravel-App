@@ -55,6 +55,12 @@ class BackChannelLogout
         $this->signOut($user, SignIn::where('user_id', $user->getKey())->get());
     }
 
+    /** Every sign-in of the user except those made from one SSO browser session (the one to keep). */
+    public function signOutOtherSessions(User $user, string $keepSid): void
+    {
+        $this->signOut($user, SignIn::where('user_id', $user->getKey())->where('sid', '!=', $keepSid)->get());
+    }
+
     /** @param  Collection<int, SignIn>  $signIns */
     private function signOut(User $user, Collection $signIns): void
     {

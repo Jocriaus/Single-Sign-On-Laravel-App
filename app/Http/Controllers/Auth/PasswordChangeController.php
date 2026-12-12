@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureSessionOwner;
 use App\Sso\Accounts\PasswordPolicy;
 use App\Sso\Activity;
 use App\Sso\LocalRedirect;
+use App\Sso\Logout\BackChannelLogout;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class PasswordChangeController extends Controller
@@ -21,7 +24,7 @@ class PasswordChangeController extends Controller
         ]);
     }
 
-    public function update(Request $request, PasswordPolicy $policy): RedirectResponse
+    public function update(Request $request, PasswordPolicy $policy, BackChannelLogout $logout): RedirectResponse
     {
         $data = $request->validate([
             'current_password' => ['required', 'string'],
@@ -43,13 +46,24 @@ class PasswordChangeController extends Controller
             return $this->fail(["Choose a password you haven't just used."]);
         }
 
-        $user->forceFill([
-            'password' => $data['new_password'],
-            'must_change_password' => false,
-            'password_changed_at' => now(),
-        ])->save();
-        Activity::log($user, 'Changed password', Activity::UPDATE);
-        $request->session()->regenerate();
+        $session = $request->session();
+        $sid = $session->get('sso.sid');
+        DB::transaction(function () use ($user, $data, $sid, $logout) {
+            $user->forceFill([
+                'password' => $data['new_password'],
+                'must_change_password' => false,
+                'password_changed_at' => now(),
+            ])->save();
+            // Whoever else knew the old password loses what they signed in to with it: the account's other
+            // SSO sessions end at their next request (their stamp no longer matches), their app sign-ins now.
+            is_string($sid) && $sid !== ''
+                ? $logout->signOutOtherSessions($user, $sid)
+                : $logout->signOutEverywhere($user);
+            Activity::log($user, 'Changed password', Activity::UPDATE);
+        });
+        // This session chose the new password: it stays signed in, with its app sign-ins.
+        $session->put('sso.pwd', EnsureSessionOwner::passwordStamp($user));
+        $session->regenerate();
 
         return LocalRedirect::intended()->with('status', 'Your password has been changed.');
     }

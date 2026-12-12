@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureSessionOwner;
 use App\Models\Client;
 use App\Models\User;
 use App\Sso\Accounts\Lockout;
@@ -103,6 +104,7 @@ class LoginController extends Controller
             'sso.sid' => $sameAccount ? $sid : rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='),
             'sso.user_id' => $user->getKey(),
             'sso.username' => $user->username,
+            'sso.pwd' => EnsureSessionOwner::passwordStamp($user),
             'sso.auth_time' => now()->getTimestamp(),
         ]);
         // The authorize request waiting for this password may go through now (AuthorizeController).

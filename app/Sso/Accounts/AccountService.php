@@ -87,6 +87,9 @@ class AccountService
             $user->password = $temporaryPassword;
             $user->must_change_password = true;
             $user->save();
+            // The account may be in someone else's hands: its app sign-ins end now, and its SSO sessions at their
+            // next request (EnsureSessionOwner compares the password). Only after the save succeeded.
+            $this->logout->signOutEverywhere($user);
             Activity::log($actor, "Reset password for {$user->username}", Activity::UPDATE, 'Users');
 
             return $temporaryPassword;

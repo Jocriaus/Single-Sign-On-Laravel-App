@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use App\Http\Middleware\EnsureSessionOwner;
 use App\Models\Client;
 use App\Models\User;
 use App\Sso\Apps\ClientRegistrar;
@@ -27,6 +28,7 @@ trait OAuthFlow
             'sso.sid' => Str::random(43),
             'sso.user_id' => $user->getKey(),
             'sso.username' => $user->username,
+            'sso.pwd' => EnsureSessionOwner::passwordStamp($user),
             'sso.auth_time' => time(),
         ]);
     }
