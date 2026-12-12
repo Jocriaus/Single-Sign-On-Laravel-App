@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureSessionOwner;
 use App\Http\Middleware\RequirePasswordChange;
 use App\Http\Middleware\RequireRole;
 use App\Http\Middleware\RequireSsoAdmin;
+use App\Http\Middleware\SecurityHeaders;
 use App\Sso\Api\ApiResponse;
 use App\Sso\Api\RequestFields;
 use Illuminate\Auth\AuthenticationException;
@@ -44,6 +45,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(ThrottleRequests::class.':sso-api');
         // Whose session it is comes first, then what that account still has to do.
         $middleware->appendToGroup('web', [EnsureSessionOwner::class, RequirePasswordChange::class]);
+        // Outermost in the group, so the redirects and error pages of the middleware inside it get the headers too.
+        $middleware->prependToGroup('web', SecurityHeaders::class);
         $middleware->validateCsrfTokens(except: ['oauth2/token', 'oauth2/authorize', 'connect/logout']);
         $middleware->trimStrings(except: ['current_password', 'password', 'password_confirmation', 'new_password', 'new_password_confirmation']);
         $middleware->redirectGuestsTo(fn () => route('login'));

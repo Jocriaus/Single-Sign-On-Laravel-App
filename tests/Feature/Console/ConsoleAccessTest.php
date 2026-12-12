@@ -5,6 +5,7 @@ namespace Tests\Feature\Console;
 use App\Models\ActivityLog;
 use App\Models\User;
 use App\Sso\Activity;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\OAuthFlow;
 use Tests\TestCase;
@@ -96,6 +97,31 @@ class ConsoleAccessTest extends TestCase
         $indexed = collect(Schema::getIndexes('activity_logs'))->contains(fn (array $index) => $index['columns'] === ['created_at']);
 
         $this->assertTrue($indexed);
+    }
+
+    private function assertSecurityHeaders(\Illuminate\Testing\TestResponse $response): void
+    {
+        $response->assertHeader('X-Frame-Options', 'DENY')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Referrer-Policy', 'same-origin')
+            ->assertHeaderMissing('Content-Security-Policy');
+    }
+
+    public function test_pages_cannot_be_framed_or_sniffed_and_send_no_referrer_elsewhere(): void
+    {
+        $this->assertSecurityHeaders($this->get('/login')->assertOk());
+        $this->assertSecurityHeaders($this->get('/admin')->assertRedirect('/login'));
+
+        $this->signInToSso(User::factory()->employee()->withRole('ICTO_ADMIN')->create());
+        $this->assertSecurityHeaders($this->get('/admin')->assertOk());
+        $this->assertSecurityHeaders($this->get('/admin/users/99999')->assertNotFound());
+    }
+
+    public function test_a_header_a_page_sets_itself_is_kept(): void
+    {
+        Route::get('/own-headers', fn () => response('x')->header('Referrer-Policy', 'no-referrer'))->middleware('web');
+
+        $this->get('/own-headers')->assertHeader('Referrer-Policy', 'no-referrer')->assertHeader('X-Frame-Options', 'DENY');
     }
 
     public function test_icto_admin_sees_the_apps_link_and_count(): void
